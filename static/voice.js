@@ -10,6 +10,18 @@
  let generation=0,listener=null,watchdog,restart,utterance,reviewKey=null
  const active=key=>generation===key&&drawer.open&&!$('send').hidden&&!document.hidden
  const wakePrompt='Listening for Twiggy Genie, Twiggy or Genie.'
+ const greetings={'en-IN':"I'm listening. What would you like to eat?",'te-IN':'చెప్పండి. మీకు ఏమి కావాలి?','hi-IN':'बताइए, आपको क्या खाना है?','kn-IN':'ಹೇಳಿ, ನಿಮಗೆ ಏನು ಬೇಕು?','ml-IN':'പറയൂ, എന്താണ് കഴിക്കേണ്ടത്?','ta-IN':'சொல்லுங்கள், என்ன உணவு வேண்டும்?','mr-IN':'सांगा, तुम्हाला काय खायचे आहे?'}
+ function say(key,text,locale,fallback,finished){
+  if(!active(key))return
+  if(!read.checked||!synth||!window.SpeechSynthesisUtterance){finished();return}
+  let voices=synth.getVoices(),voice=voices.find(v=>v.lang.toLowerCase().startsWith(locale.slice(0,2).toLowerCase()))
+  if(locale!=='en-IN'&&!voice){locale='en-IN';text=fallback;voice=voices.find(v=>v.lang.toLowerCase().startsWith('en'))}
+  const u=new SpeechSynthesisUtterance(text);utterance=u;u.lang=locale;if(voice)u.voice=voice
+  const after=()=>{if(!active(key)||utterance!==u)return;clearTimeout(watchdog);utterance=null;finished()}
+  u.onend=after;u.onerror=after
+  watchdog=setTimeout(()=>{if(active(key)&&utterance===u){utterance=null;synth.cancel();finished()}},15000)
+  try{synth.resume?.();synth.speak(u)}catch{after()}
+ }
  function status(text,mode='idle'){
   words.textContent=text;$('voiceBar').dataset.mode=mode;end.hidden=mode==='idle'
   button.setAttribute('aria-label',mode==='listening'?'Stop listening':'Start listening')
@@ -37,22 +49,13 @@
  function respond(key,data){
   if(!active(key)||!data)return
   const last=data.history.at(-1),rows=data.matches
-  let reply=last.voice_reply||last.reply
-  if(!last.voice_reply&&last.action==='search'&&rows.length){
+  let english=last.reply
+  if(last.action==='search'&&rows.length){
    const first=rows[0],x=first.items[0]
-   reply+=' First, '+x.name+' from '+x.restaurant+', '+first.total+' rupees, in about '+first.eta+' minutes.'
+   english+=' First, '+x.name+' from '+x.restaurant+', '+first.total+' rupees, in about '+first.eta+' minutes.'
   }
-  if(!read.checked||!synth||!window.SpeechSynthesisUtterance){done(key);return}
-  const locale=last.language||'en-IN',voices=synth.getVoices()
-  const matching=voices.find(v=>v.lang.toLowerCase().startsWith(locale.slice(0,2).toLowerCase()))
-  if(locale!=='en-IN'&&!matching){done(key,'No '+language.selectedOptions[0].text+' speech voice on this device. Read the results.');return}
   status('Genie is speaking.','speaking')
-  const u=new SpeechSynthesisUtterance(reply);utterance=u
-  u.lang=locale;if(matching)u.voice=matching
-  u.onend=()=>{if(utterance===u)done(key)}
-  u.onerror=()=>{if(utterance===u)done(key,'Audio reply unavailable. Read the results.')}
-  watchdog=setTimeout(()=>{if(active(key)&&utterance===u){utterance=null;synth.cancel();done(key,'Audio timed out. Read the results.')}},28000)
-  synth.speak(u)
+  say(key,last.voice_reply||english,last.language||'en-IN',english,()=>done(key))
  }
  async function submit(key,text){
   if(!active(key))return
@@ -80,7 +83,7 @@
   const key=generation,prompt=wake?wakePrompt:'Listening for your food request.'
   try{
    const r=listener=new Recognition()
-   r.lang=language.value;r.interimResults=true;r.continuous=false;r.maxAlternatives=1
+   r.lang=wake?'en-IN':language.value;r.interimResults=true;r.continuous=false;r.maxAlternatives=3
    status('Allow microphone access to speak.','listening')
    r.onstart=()=>{if(active(key)&&r===listener)status(prompt,'listening')}
    r.onresult=e=>{
@@ -89,9 +92,19 @@
     status(wake?prompt:(text||prompt),'listening')
     if(!list.length||!list.every(v=>v.isFinal))return
     if(wake){
-     const cmd=wakeMatch(text)
-     if(cmd===null){rearm(key,r,true,prompt);return}
-     if(!cmd){rearm(key,r,false,'Genie is listening. Say your food request.');return}
+     let cmd=wakeMatch(text)
+     if(cmd===null){
+      for(const alt of Array.from(list[0]||[]).slice(1)){
+       const matched=wakeMatch(alt.transcript||'');if(matched!==null){cmd=matched;break}
+      }
+     }
+     if(cmd===null){rearm(key,r,true,'Heard speech; waiting for your wake phrase.');return}
+     if(!cmd){
+      listener=null;clearTimeout(watchdog);try{r.stop()}catch{}
+      status("Genie heard you. What's your request?",'speaking')
+      say(key,greetings[language.value],language.value,greetings['en-IN'],()=>schedule(key,false,'Genie is listening. Say your food request.'))
+      return
+     }
      text=cmd
     }
     clearTimeout(watchdog);listener=null;try{r.stop()}catch{}
@@ -117,6 +130,13 @@
   el(panel,'div','Choose a language. Enable Wake word to call Twiggy Genie, Twiggy or Genie.','bubble')
   el(panel,'p','Microphone stays active only while the panel is open and visible. Confirm the transcript to search.')
   listen()
+ }
+ $('testVoice').onclick=()=>{
+  stop('Testing speech playback.')
+  const key=generation,checked=read.checked;read.checked=true
+  if(!synth||!window.SpeechSynthesisUtterance){read.checked=checked;status('Speech synthesis is unavailable on this device.');return}
+  status('Testing speaker.','speaking')
+  say(key,greetings[language.value],language.value,greetings['en-IN'],()=>{read.checked=checked;done(key,'Speech test finished. Tap wake word to use Genie.')})
  }
  $('voiceConfirm').onclick=()=>{if(reviewKey===null||!active(reviewKey))return;const key=reviewKey,text=transcript.value.trim();if(!text)return;review.hidden=true;reviewKey=null;submit(key,text)}
  $('voiceCancel').onclick=()=>{if(auto.checked){review.hidden=true;reviewKey=null;done(generation,'Speech discarded. Ready for your wake phrase.')}else stop('Speech discarded. Tap the mic to retry.')}

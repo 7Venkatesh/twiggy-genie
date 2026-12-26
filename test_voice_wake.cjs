@@ -1,6 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm')
 const els={},timers=new Map(),instances=[],sent=[],handlers={}
 let next=0
+const spoken=[]
+const synth={getVoices:()=>[{lang:'en-US'}],speak(u){spoken.push(u);u.onend?.()},cancel(){},resume(){}}
+class Utterance{constructor(text){this.text=text}}
 function element(id){return els[id]??=( {value:id==='voiceLanguage'?'en-IN':'',checked:false,hidden:false,dataset:{},selectedOptions:[{text:'English'}],setAttribute(){},addEventListener(){},focus(){}} )}
 class Recognition{
  constructor(){instances.push(this)}
@@ -9,16 +12,17 @@ class Recognition{
 }
 const drawer={open:true,addEventListener(n,cb){handlers[n]=cb}}
 const document={hidden:false,addEventListener(n,cb){handlers[n]=cb}}
-const window={SpeechRecognition:Recognition,isSecureContext:true,addEventListener(n,cb){handlers[n]=cb}}
+const window={SpeechRecognition:Recognition,speechSynthesis:synth,SpeechSynthesisUtterance:Utterance,isSecureContext:true,addEventListener(n,cb){handlers[n]=cb}}
 function tick(){const e=[...timers].find(x=>x[1].delay===650);assert.ok(e,'restart scheduled');timers.delete(e[0]);e[1].fn()}
-const c={window,document,drawer,panel:{},$:element,busy:false,state:{},localStorage:{getItem(){return null},setItem(){}},openPanel(){},el(){},setTimeout(fn,delay){timers.set(++next,{fn,delay});return next},clearTimeout(id){timers.delete(id)},send:async(text,voice,language)=>{sent.push({text,voice,language});return {history:[{reply:'ok',action:'search'}],matches:[]}}}
+const c={window,document,drawer,SpeechSynthesisUtterance:Utterance,panel:{},$:element,busy:false,state:{},localStorage:{getItem(){return null},setItem(){}},openPanel(){},el(){},setTimeout(fn,delay){timers.set(++next,{fn,delay});return next},clearTimeout(id){timers.delete(id)},send:async(text,voice,language)=>{sent.push({text,voice,language});return {history:[{reply:'ok',action:'search'}],matches:[]}}}
 vm.runInNewContext(fs.readFileSync('static/voice.js','utf8'),c)
 const latest=()=>instances.at(-1)
 async function run(){
- element('handsFree').checked=true;element('handsFree').onchange()
+ element('voiceLanguage').value='te-IN';element('readReply').checked=true;
+ element('handsFree').checked=true;element('handsFree').onchange();assert.equal(latest().lang,'en-IN')
  latest().say('background conversation');assert.equal(sent.length,0);tick()
  latest().onend();assert.equal(element('handsFree').checked,true);tick()
- latest().say('Twiggy Genie');tick();latest().say('spicy biryani')
+ latest().say('Twiggy Genie');assert.equal(spoken.at(-1).lang,'en-IN');assert.match(spoken.at(-1).text,/listening/);tick();assert.equal(latest().lang,'te-IN');latest().say('spicy biryani')
  assert.equal(element('voiceTranscript').value,'spicy biryani');assert.equal(sent.length,0)
  element('voiceConfirm').onclick();await new Promise(setImmediate)
  assert.equal(sent[0].text,'spicy biryani');tick()
