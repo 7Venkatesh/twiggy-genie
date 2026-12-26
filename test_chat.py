@@ -71,7 +71,7 @@ class ChatTest(unittest.TestCase):
             rows=b["rows"]
             self.assertGreater(len(rows),4)
             self.assertEqual(b["sort"],key)
-            self.assertEqual([m["items"] for m in rows[:4]],[m["items"] for m in r["matches"]])
+            self.assertEqual([m["items"] for m in rows[:8]],[m["items"] for m in r["matches"]])
             self.assertEqual(list(map(metric,rows)),sorted(map(metric,rows)))
             ids=set()
             for m in rows:
@@ -105,7 +105,7 @@ class ChatTest(unittest.TestCase):
         hist=self.c.get("/orders").json()
         self.assertEqual(hist[0]["bill"]["destination"]["address"],"Work")
         self.assertEqual(hist[0]["bill"]["destination"]["city"],"Bengaluru")
-        for seconds,expected in [(1,"Accepted"),(12,"Preparing"),(25,"Out for delivery"),(31,"Delivered")]:
+        for seconds,expected in [(1,"PLACED"),(6,"ACCEPTED"),(12,"PREPARING"),(25,"OUT_FOR_DELIVERY"),(31,"DELIVERED")]:
             with patch("main.time.time",return_value=hist[0]["created"]+seconds):
                 r=call("track_order",order=order).json()
                 self.assertEqual(r["status"],expected)

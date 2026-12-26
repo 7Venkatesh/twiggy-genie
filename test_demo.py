@@ -25,7 +25,7 @@ class Demo(unittest.TestCase):
     def test_protocol(self):
         self.assertEqual(self.client.post("/mcp",json={}).status_code,401)
         self.assertIn("tools",self.rpc("initialize",{})["capabilities"])
-        self.assertEqual(len(self.rpc("tools/list",{})["tools"]),10)
+        self.assertTrue({"search_restaurants","get_menu","view_cart","add_to_cart","preview_order","place_order","track_order","cancel_order"} <= {v["name"] for v in self.rpc("tools/list",{})["tools"]})
         self.assertIn("ask_genie", [t["name"] for t in self.rpc("tools/list",{})["tools"]])
 
     def test_catalogue(self):
@@ -76,7 +76,7 @@ class Demo(unittest.TestCase):
         oid=self.call("confirm_order",quote=q,approved=True)["order"]
         self.call("confirm_order",quote=q,approved=True,fail=True)
         self.call("track_order",order=oid,token=self.b,fail=True)
-        self.assertEqual(self.call("track_order",order=oid)["status"],"Accepted")
+        self.assertEqual(self.call("track_order",order=oid)["status"],"PLACED")
 
     def test_isolation(self):
         self.choose()

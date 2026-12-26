@@ -39,7 +39,7 @@ def reply(c,user,text):
             o=c.execute(user,"confirm_order",{"quote":m[1],"approved":True})
             if o.get("ask_again"):
                 return "This order exceeds INR 2,000. Review again:\n"+bill_text(o["bill"])+"\nReply CONFIRM "+o["quote"]
-            return f"Demo order {o['order']} accepted. No payment or real delivery. Reply TRACK."
+            return f"Demo order {o['order']} placed. No payment or real delivery. Reply TRACK."
         if low.startswith("confirm"):
             return "Please use CHECKOUT first, then reply with the exact CONFIRM code."
         if low in ("track","status","order status"):

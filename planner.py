@@ -3,7 +3,7 @@ import json, os, re
 from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-from genie import ALIASES, NUM, interpret
+from genie import ALIASES, NUM, interpret, normalise_request
 
 class Plan(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
@@ -34,7 +34,7 @@ def model_plan(text,ctx):
     payload={"model":os.getenv("LLM_MODEL") or ("qwen/qwen3.8-27b" if groq else "qwen3-vl:4b-instruct"),"temperature":0,
              "max_tokens":230,"response_format":{"type":"json_object"},
              "messages":[{"role":"system","content":SYSTEM},{"role":"user","content":json.dumps({
-             "previous":ctx.get("query",""),"turns":ctx.get("history",[])[-3:],"request":text},ensure_ascii=False)}]}
+             "previous":ctx.get("query",""),"turns":[{"user":h["user"],"reply":h["reply"]} for h in ctx.get("history",[])[-3:] if h.get("action") not in ("preview","placed")],"request":text},ensure_ascii=False)}]}
     if groq:
         if payload["model"]=="qwen/qwen3.8-27b":
             payload["reasoning_effort"]="none"
@@ -98,6 +98,7 @@ def spoken_numbers(s):
     return " ".join(s.split())
     
 def resolve(text,f,ctx,stores,menu,voice=False):
+    text=normalise_request(text)
     if voice or re.search(r"\d|\b(?:rupees?|under|below|within|budget|stars?|rated|rating)\b",text,re.I):
         text=spoken_numbers(text.lower().strip(" .!?"))
         if not re.search(r"\b(?:under|below|within|up to|max|budget)\s*\d",text):
@@ -131,6 +132,7 @@ def resolve(text,f,ctx,stores,menu,voice=False):
         for k in ("diet","budget","minutes","min_rating","spice"):
             f[k]=base[k]
         f["query"]=""
+        f["max_spice"]=base.get("max_spice",5)
         orig=""
         prev=1
     # Explicit current user limits replace earlier chat limits. Keep the
@@ -178,12 +180,18 @@ def resolve(text,f,ctx,stores,menu,voice=False):
     if (requested or limits) and "kind" in rules and not ctx.get("searched"):
         rules={}
     known_request=bool(num or limits or f["query"] or "kind" not in rules)
-    p=None if requested or known_request else model_plan(text,ctx)
+    # Delegate free-form requests (including unfamiliar dishes with a price)
+    # while retaining authoritative limits and deterministic refinements.
+    complex_search=bool(not f["query"] and not ctx.get("searched") and not voice and
+        re.search(r"\b(craving|recommend|suggest|feel like|mood for|something like|prefer|chahiye|looking for)\b",s))
+    p=model_plan(text,ctx) if not requested and (complex_search or not known_request) else None
     engine="LLM" if p else "rules"
     if p and p.action in ("cart","track") and "kind" in rules and not num:
         return engine,{"action":p.action}
     if min(f["budget"],f["minutes"])<1:
         return engine,"What positive budget and time should I use?"
+    if p and p.action=="clarify":
+        return engine,"Which dish or cuisine should I look for?"
     if p:
         f["avoid"]=sorted(set(f["avoid"]+p.avoid))
         if p.diet=="jain" or f["diet"]=="any":
@@ -209,7 +217,7 @@ def resolve(text,f,ctx,stores,menu,voice=False):
     for key in f["avoid"]:
         if re.search(rf"\b(?:{ALIASES[key]})\b",query):
             return engine,f"That conflicts with your {key} exclusion. What else would you like?"
-    qty=explicit or (rules.get("quantity") if rules.get("quantity",1)>1 else None) or prev
+    qty=explicit or (rules.get("quantity") if rules.get("quantity",1)>1 else None) or (p.quantity if p and p.quantity else prev)
     sort=requested or ("light" if rules.get("light") else ctx.get("sort") if refine and not fresh else None) or (p.sort if p else "rating")
     return engine,dict(action="search",quantity=qty,light=rules.get("light",False),sort=sort)
 

@@ -1,6 +1,19 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=62"><script defer src="/static/genie-ui.js?v=62"></script><script defer src="/static/app.js?v=63"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=63"></script><script defer src="/static/record-voice.js?v=63"></script><link rel="stylesheet" href="/static/voice.css?v=61"></head>
+<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=62"><script defer src="/static/genie-ui.js?v=62"></script><script defer src="/static/app.js?v=60r3"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=60r3"></script><script defer src="/static/voice.js?v=63"></script><script defer src="/static/record-voice.js?v=63"></script><link rel="stylesheet" href="/static/voice.css?v=61"><style>
+.trace,.live-bag{background:#fbfaf8;border:1px solid #e9e6e2;border-radius:16px;padding:12px 16px;margin:10px 0;font-size:13px}
+.trace summary,.voice-settings summary{cursor:pointer;font-weight:700}
+.trace div{padding:4px 0;overflow-wrap:anywhere}
+.live-bag{background:#fff6ed;color:#27242a;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.live-bag strong{margin-right:auto}.live-bag button{font-size:13px;padding:9px 14px}
+.voice-settings{font-size:12px;margin:4px 0;color:#53545b}
+#panel .warning-label{font-size:12px;color:#864300;display:block;margin:6px 0}
+#panel .account-form{display:grid;gap:12px}
+.account-form label{display:grid;gap:6px}
+#panel .trace small{display:block}
+.timeline span{overflow-wrap:anywhere}
+@media(max-width:600px){.live-bag{padding:9px;gap:6px}#voiceBar .voiceOpts{font-size:11px}}
+</style></head>
 <body class="starting">
 <header><nav class="wrap">
 <a href="/" class="logo"><span>✦</span>twiggy<em>genie</em></a>
@@ -14,8 +27,8 @@
 <section id="hero">
 <div class="plate photo" style="--x:66.6667%;--y:0%"></div><div class="plate second photo" style="--x:0%;--y:0%"></div>
 <div class="heroText">
-<div class="over">✦ &nbsp; TWIGGY GENIE · FOOD DELIVERY</div>
-<h1>Good food, <em>delivered.</em></h1>
+<div class="over">✦ &nbsp; TWIGGY GENIE · YOUR FOOD ASSISTANT</div>
+<h1>What are you <em>craving?</em></h1>
 <form id="ask"><input maxlength="500" aria-label="Ask Genie" placeholder="Try “Spicy veg dinner under ₹300”"><button type="button" class="mic" id="voiceStart" aria-label="Speak to Genie" title="Speak to Genie"></button><button class="hot">✦ Ask Genie</button></form>
 <div class="chips" id="examples"><button>Under ₹250</button><button>Jain lunch</button><button>Spicy dinner</button></div>
 <a class="wa-demo-link" href="/whatsapp-demo">Try WhatsApp chatbot demo</a></div></section>
@@ -38,7 +51,7 @@
 <div id="words" role="status" aria-live="polite">Tap the mic to speak</div>
 <button type="button" id="endVoice" hidden>Stop</button>
 </div>
-<div class="record-controls"><button type="button" id="recordVoice">Record with Groq</button> <button type="button" id="sendRecording" hidden>Send recording to Groq</button> <button type="button" id="discardRecording" hidden>Discard</button><small id="recordStatus">Optional alternative to browser voice. Audio is uploaded only when you press Send recording.</small></div><div id="voiceReview" hidden><label for="voiceTranscript">Confirm what Genie heard</label><textarea id="voiceTranscript" maxlength="500" rows="2" aria-label="Edit recognized speech"></textarea><div id="englishReview" hidden><label for="voiceEnglish">English interpretation (edit if needed)</label><textarea id="voiceEnglish" maxlength="500" rows="2" placeholder="English request used for filtering"></textarea></div><div class="voice-review-actions"><button type="button" id="voiceConfirm" class="hot">Confirm and search</button><button type="button" id="voiceCancel">Cancel</button></div></div><div class="voiceOpts"><button type="button" id="testVoice">Test speaker</button><label><input type="checkbox" id="readReply" checked> Speak replies</label>
+<details class="voice-settings"><summary>Recording options</summary><div class="record-controls"><button type="button" id="recordVoice">Record with Groq</button> <button type="button" id="sendRecording" hidden>Send recording to Groq</button> <button type="button" id="discardRecording" hidden>Discard</button><small id="recordStatus">Optional alternative to browser voice. Audio is uploaded only when you press Send recording.</small></div></details><div id="voiceReview" hidden><label for="voiceTranscript">Confirm what Genie heard</label><textarea id="voiceTranscript" maxlength="500" rows="2" aria-label="Edit recognized speech"></textarea><div id="englishReview" hidden><label for="voiceEnglish">English interpretation (edit if needed)</label><textarea id="voiceEnglish" maxlength="500" rows="2" placeholder="English request used for filtering"></textarea></div><div class="voice-review-actions"><button type="button" id="voiceConfirm" class="hot">Confirm and search</button><button type="button" id="voiceCancel">Cancel</button></div></div><div class="voiceOpts"><button type="button" id="testVoice">Test speaker</button><label><input type="checkbox" id="readReply" checked> Speak replies</label>
 <label><input type="checkbox" id="handsFree"> Wake listening (default on; turn off anytime)</label></div>
 <input type="hidden" id="voiceLanguage" value="en-IN"><small>English voice commands only. Speech may be processed online. Food searches run automatically; checkout still needs approval.</small>
 </section>

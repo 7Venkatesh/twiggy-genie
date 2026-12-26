@@ -1,9 +1,14 @@
+from genie import interpret
+import sys
+import accounts
+import contract
 import os, threading, json, secrets, sqlite3, time
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, Request, HTTPException, Depends, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 app = FastAPI(title="Twiggy Genie - Food assistant")
@@ -44,19 +49,28 @@ def init():
         CREATE TABLE IF NOT EXISTS users(token TEXT PRIMARY KEY, state TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, owner TEXT, bill TEXT, created REAL);
         """)
+        accounts.init_tables(db)
 
 init()
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Avoid echoing user-supplied credentials or addresses in an error.
+    return JSONResponse({"detail":"Check input fields, types and allowed values."},status_code=422)
 
 traffic={}
 @app.middleware("http")
 async def local(request: Request, call_next):
     if request.headers.get("origin") not in (None, "http://127.0.0.1:8000","http://localhost:8000",os.getenv("APP_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL")):
         return Response(status_code=403)
-    if request.url.path in ("/chat","/session","/whatsapp-demo/message","/voice/translate") and request.method=="POST":
+    if request.url.path in ("/chat","/chat/stream","/api/login","/api/signup","/api/eval/token","/session","/whatsapp-demo/message","/voice/translate") and request.method=="POST":
         now=time.monotonic()
-        ip=request.client.host if request.client else "local"
+        ip=(request.client.host if request.client else "local",request.url.path if request.url.path in ("/api/login","/api/signup","/api/eval/token") else "shared")
         recent=[t for t in traffic.get(ip,[]) if now-t<60]
-        if len(recent)>=int(os.getenv("REQUEST_LIMIT","30")):
+        cap = int(os.getenv("REQUEST_LIMIT","30"))
+        if request.url.path=="/api/eval/token":
+            cap=max(60,cap)
+        if len(recent)>=cap:
             return Response(status_code=429)
         if len(traffic)>4096:
             traffic.clear()
@@ -71,19 +85,12 @@ async def local(request: Request, call_next):
 def home():
     return FileResponse(ROOT / "index.html")
 
-@app.post("/session")
-def session():
-    token = secrets.token_urlsafe(32)
-    with closing(connect()) as db, db:
-        db.execute("INSERT INTO users VALUES (?,?)", (token, '{}'))
-    return {"token": token}
-
 def auth(request: Request):
     scheme, _, token = request.headers.get("authorization","").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Bearer token required", headers={"WWW-Authenticate":"Bearer"})
     with closing(connect()) as db:
-        if scheme.lower() != "bearer" or not db.execute("SELECT 1 FROM users WHERE token=?", (token,)).fetchone():
-            raise HTTPException(401, "Create a demo session first")
-    return token
+        return accounts.owner(db,token)
 
 # Short explicit recordings only. Never store raw voice data or expose the API key.
 voice_quota=[]
@@ -137,14 +144,17 @@ class Filters(Empty):
     lat: float | None = Field(default=None,ge=-90,le=90)
     lng: float | None = Field(default=None,ge=-180,le=180)
     query: str = Field(default="",max_length=100)
-    diet: Literal["any","veg","jain"] = "any"
+    diet: Literal["any","veg","eggetarian","jain"] = "any"
     avoid: list[Literal["peanut","egg","dairy","tree_nut","gluten","soy","shellfish"]] = Field(default_factory=list)
     budget: int = Field(ge=1, le=100000, default=300)
     minutes: int = Field(ge=1, le=180, default=30)
     min_rating: float = Field(default=0,ge=0,le=5)
     spice: int = Field(ge=0, le=5, default=0)
 
-from genie import interpret
+
+    max_spice: int = Field(5,ge=0,le=5)
+    restaurant_rating: float = Field(0,ge=0,le=5)
+    cuisine: str = Field("",max_length=70)
 
 class Ask(Filters):
     text: str = Field(min_length=1,max_length=500)
@@ -162,17 +172,24 @@ class Confirm(Empty):
 class Track(Empty):
     order: str
 
+accounts.register(sys.modules[__name__])
+
 TOOLS = {
+    "search_restaurants": (contract.Search,"Search open restaurants by cuisine, restaurant rating, total INR with delivery, ETA and preferences. Returns eligible restaurants and top matching dishes. Changes search context."),
+    "view_cart": (Empty,"Read the current cart, eligibility and delivery-inclusive total."),
+    "place_order": (contract.Place,"Place the exact simulated bill only after explicit approval. If ask_again is true, show the bill again and obtain another yes before using the new confirmation_id."),
+    "cancel_order": (contract.Order,"Cancel your own PLACED or ACCEPTED simulated order. Later stages cannot be cancelled."),
+    "swap_item": (contract.Swap,"Atomically replace a cart dish, keeping quantity and other restrictions. Can reduce the allowed spice level."),
     "ask_genie": (Ask,"Interpret a meal request with profile filters. Returns suggestions or a question. Never adds or orders."),
-    "get_menu": (Restaurant,"List catalogue dishes by restaurant_id, including availability. Raw menu, no preference filtering."),
+    "get_menu": (Restaurant,"List catalogue dishes by restaurant_id, with eligibility and ETA. Never add an ineligible item."),
     "add_to_cart": (Add,"Add quantity by dish_id using current constraints."),
     "list_restaurants": (Empty,"List restaurants in the active city."),
     "search_dishes": (Filters,"Replace all filters, invalidate preview and find matching dishes. Prices in INR, budget inclusive. Spice is minimum 0-5."),
     "get_cart": (Empty,"Read the cart and active constraints."),
     "set_quantity": (Edit,"Set absolute dish quantity. Zero removes a dish."),
-    "preview_order": (Empty,"Show final bill and issue a 120-second quote. Ask the user before confirming."),
+    "preview_order": (Empty,"Show final bill and issue a 120-second confirmation_id. Ask the user before confirming."),
     "confirm_order": (Confirm,"Only after explicit user approval of the exact preview, create a simulated order. On ask_again request fresh approval and use the new quote."),
-    "track_order": (Track,"Read status of your simulated order.")
+    "track_order": (contract.Order,"Read status of your simulated order.")
 }
 
 def require(ok, msg):
@@ -189,11 +206,12 @@ def bill(cart, f):
         r = STORES[d["restaurant_id"]]
         require(r["city"]==f["city"],"Different city")
         require(r["is_open"], "Restaurant closed")
-        require(d["veg_type"]=="veg" or f["diet"]=="any", "Diet mismatch")
+        require(d["veg_type"]=="veg" or f["diet"]=="any" or
+                (f["diet"]=="eggetarian" and d["veg_type"]=="egg"), "Diet mismatch")
         require(f["diet"]!="jain" or d["jain_friendly"], "Jain option required")
         require(isinstance(d.get("allergens"),list) and not set(f["avoid"]).intersection(d["allergens"]), "Allergen conflict or missing information")
         require(d["rating"]>=f.get("min_rating",0),"Rating below minimum")
-        require(d["spice_level"]>=f["spice"], "Spice mismatch")
+        require(f["spice"]<=d["spice_level"]<=f.get("max_spice",5), "Spice mismatch")
         lines.append(dict(id=key,name=d["name"],restaurant=r["name"],restaurant_id=r["id"],quantity=qty,price=d["price"],allergens=d["allergens"],spice=d["spice_level"],diet=d["veg_type"],rating=d["rating"]))
     require(len({x["restaurant_id"] for x in lines})==1, "Choose one restaurant per order")
     total = sum(x["price"]*x["quantity"] for x in lines)+20
@@ -214,6 +232,8 @@ def ranked_menu(f,plan=None):
     for k,d in MENU.items():
         store = STORES[d["restaurant_id"]]
         if store["city"]!=f["city"]:
+            continue
+        if store["rating"] < f.get("restaurant_rating",0) or f.get("cuisine","").casefold() not in store["cuisine"].casefold():
             continue
         target=result["matches"]
         haystack=" ".join((k,d["name"],store["cuisine"]))
@@ -251,11 +271,47 @@ def ranked_menu(f,plan=None):
 
 def execute(user,name,args):
     with locks[hash(user)%len(locks)]:
-        return dispatch(user,name,args)
+        result = dispatch(user,name,args)
+        contract.OUTPUTS[name].model_validate(result)
+        return result
+
+def _menu(restaurant_id, f):
+    require(restaurant_id in STORES,"Unknown restaurant")
+    restaurant=STORES[restaurant_id]
+    dishes=[]
+    for d in MENU.values():
+        if d["restaurant_id"]!=restaurant_id:
+            continue
+        try:
+            bill({d["id"]:1}, f)
+            eligible=True
+        except ValueError:
+            eligible=False
+        dishes.append(dict(d, dish_id=d["id"], eligible=eligible,
+                           eta=d["prep_minutes"]+travel(restaurant,f)))
+    return dict(restaurant=public(restaurant),dishes=dishes)
+
+def _restaurant_results(matches):
+    groups={}
+    for row in matches:
+        x=row["items"][0]
+        rid=x["restaurant_id"]
+        if rid not in groups:
+            groups[rid]=dict(public(STORES[rid]), restaurant_id=rid, min_total=row["total"],
+                             min_eta=row["eta"], matching_dishes=0)
+        g=groups[rid]
+        g.update(min_total=min(g["min_total"],row["total"]),min_eta=min(g["min_eta"],row["eta"]),
+                 matching_dishes=g["matching_dishes"]+1)
+    return list(groups.values())
 
 def dispatch(user, name, args, plan=None):
     require(name in TOOLS, "Unknown tool")
     a = TOOLS[name][0].model_validate(args)
+    canonical_search = name=="search_restaurants"
+    if name=="place_order":
+        name,a="confirm_order",Confirm(quote=a.confirmation_id,approved=True)
+    if name=="view_cart":
+        name="get_cart"
     if name=="ask_genie":
         opts=a.model_dump(exclude={"text"})
         plan=interpret(a.text,opts,STORES,MENU)
@@ -268,9 +324,28 @@ def dispatch(user, name, args, plan=None):
         state = json.loads(db.execute("SELECT state FROM users WHERE token=?", (user,)).fetchone()[0])
         cart = state.setdefault("cart", {})
         f = state.setdefault("filters", Filters().model_dump())
+        policy=state.get("profile")
+        f=accounts.restrict(Filters.model_validate(f).model_dump(),policy)
+        state["filters"]=f
+        if canonical_search:
+            opts,plan=contract.search_args(a,f)
+            a=Filters(**opts)
+            name="search_dishes"
         if name=="get_menu":
-            require(a.restaurant_id in STORES,"Unknown restaurant")
-            return dict(restaurant=public(STORES[a.restaurant_id]),dishes=[d for d in MENU.values() if d["restaurant_id"]==a.restaurant_id])
+            return _menu(a.restaurant_id,f)
+        if name=="swap_item":
+            require(a.dish_id in cart and a.replacement_id in MENU, "Choose a valid replacement")
+            require(a.dish_id!=a.replacement_id,"Select a different dish")
+            qty=cart.pop(a.dish_id)
+            qty+=cart.get(a.replacement_id,0)
+            require(qty<=20,"Quantity too large")
+            if a.max_spice<f["spice"]:
+                f["spice"]=0
+            f["max_spice"]=min(a.max_spice,f["max_spice"])
+            cart[a.replacement_id]=qty
+            bill(cart,f)
+            state.pop("preview",None)
+            state.pop("blocked",None)
         if name=="list_restaurants":
             return dict(restaurants=[public(r) for r in STORES.values() if r["city"]==f["city"]])
         if name=="add_to_cart":
@@ -278,15 +353,20 @@ def dispatch(user, name, args, plan=None):
             require(qty<=20,"Quantity too large")
             a = Edit(dish=a.dish_id,quantity=qty)
             name = "set_quantity"
-        if name=="track_order":
-            row = db.execute("SELECT bill,created FROM orders WHERE owner=? AND id=?", (user,a.order)).fetchone()
+        if name in ("track_order","cancel_order"):
+            row=db.execute("SELECT bill,created,c.cancelled_at FROM orders o LEFT JOIN cancellations c ON o.id=c.order_id WHERE owner=? AND o.id=?", (user,a.order_id)).fetchone()
             require(row, "Unknown order")
-            return order_view(a.order,*row)
+            data=order_view(a.order_id,*row)
+            if name=="cancel_order" and data["status"]!="CANCELLED":
+                require(data["status"] in ("PLACED","ACCEPTED"),"Too late to cancel")
+                db.execute("INSERT INTO cancellations VALUES (?,?)",(a.order_id,time.time()))
+                data=order_view(a.order_id,*row[:2],time.time())
+            return data
         if name=="search_dishes":
             if not plan:
                 db.execute("DELETE FROM chats WHERE owner=?",(user,))
             require((a.lat is None)==(a.lng is None),"Enter both coordinates")
-            f = state["filters"] = a.model_dump()
+            f = state["filters"] = accounts.restrict(a.model_dump(),policy)
             state.pop("preview",None)
             try:
                 bill(cart,f)
@@ -318,8 +398,10 @@ def dispatch(user, name, args, plan=None):
             result["cart"] = bill(cart,f)
         if name=="search_dishes":
             result["matches"],fallback=ranked_menu(f,plan)
+            if canonical_search:
+                result["restaurants"]=_restaurant_results(result["matches"])
             if plan:
-                result["matches"]=result["matches"][:4]
+                result["matches"]=result["matches"][:8 if canonical_search else 4]
                 if fallback:
                     result.update(kind="alternative",message=f"I couldn't verify an exact {f['query']} match under your constraints. These are different options. Check ingredients before choosing.")
                 elif result["matches"]:
@@ -329,19 +411,19 @@ def dispatch(user, name, args, plan=None):
         if name=="preview_order":
             require(cart,"Empty cart")
             state["preview"] = dict(quote=secrets.token_urlsafe(18),expires=time.time()+120,bill=result["cart"])
-            result.update(state["preview"])
+            result.update(state["preview"],confirmation_id=state["preview"]["quote"])
         if name=="confirm_order":
             p = state.get("preview")
             require(a.approved and p and p["quote"]==a.quote and p["expires"]>time.time() and p["bill"]==result["cart"], "Fresh preview and approval required")
             if p["bill"]["total"]>2000 and not p.get("recheck"):
-                p.update(recheck=True,quote=secrets.token_urlsafe(18))
+                p.update(recheck=True,quote=secrets.token_urlsafe(18),expires=time.time()+120)
                 db.execute("UPDATE users SET state=? WHERE token=?", (json.dumps(state),user))
-                return dict(ask_again=True,quote=p["quote"],bill=p["bill"])
+                return dict(ask_again=True,quote=p["quote"],confirmation_id=p["quote"],bill=p["bill"],expires=p["expires"])
             oid = secrets.token_hex(8)
             db.execute("INSERT INTO orders VALUES (?,?,?,?)",(oid,user,json.dumps(p["bill"]),time.time()))
             state.update(cart={},last_order=oid)
             state.pop("preview")
-            result = dict(order=oid,status="Accepted",bill=p["bill"])
+            result = dict(order=oid,order_id=oid,status="PLACED",bill=p["bill"],ask_again=False)
         db.execute("UPDATE users SET state=? WHERE token=?", (json.dumps(state),user))
         return result
 
@@ -356,6 +438,8 @@ def api(name:str, args:dict, user=Depends(auth)):
 def mcp(body:dict, user=Depends(auth)):
     method, params = body.get("method"), body.get("params",{})
     reply = dict(jsonrpc="2.0",id=body.get("id"))
+    if body.get("jsonrpc")!="2.0" or not isinstance(method,str):
+        return dict(**reply,error=dict(code=-32600,message="Invalid request"))
     if "id" not in body:
         return Response(status_code=202)
     if not isinstance(params,dict):
@@ -364,13 +448,13 @@ def mcp(body:dict, user=Depends(auth)):
         version=params.get("protocolVersion")
         result=dict(protocolVersion=version if version in ["2025-03-26","2025-06-18","2025-11-25"] else "2025-06-18",capabilities={"tools":{}},serverInfo={"name":"twiggy","version":"0.1"})
     elif method=="tools/list":
-        result={"tools":[dict(name=k,description=v[1],inputSchema=v[0].model_json_schema()) for k,v in TOOLS.items()]}
+        result={"tools":[dict(name=k,description=v[1],inputSchema=v[0].model_json_schema(),outputSchema=contract.OUTPUTS[k].model_json_schema()) for k,v in TOOLS.items()]}
     elif method=="tools/call":
         if not isinstance(params.get("name"),str) or params["name"] not in TOOLS:
             return dict(**reply,error=dict(code=-32602,message="Unknown tool"))
         try:
             data=execute(user,params["name"],params.get("arguments",{}))
-            result=dict(content=[dict(type="text",text=json.dumps(data))],isError=False)
+            result=dict(content=[dict(type="text",text=json.dumps(data,ensure_ascii=False))],structuredContent=data,isError=False)
         except ValueError as exc:
             result=dict(content=[dict(type="text",text="Invalid arguments" if isinstance(exc,ValidationError) else str(exc))],isError=True)
     elif method=="ping":
@@ -386,7 +470,7 @@ app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
 
 @app.get("/health")
 def health():
-    return {"status":"ok","dishes":len(MENU),"restaurants":len(STORES)}
+    return {"status":"ok","release":"6.0","dishes":len(MENU),"restaurants":len(STORES)}
 
 from multilingual import normalize as normalize_language, spoken_reply
 
@@ -421,95 +505,16 @@ def context(user):
 
 @app.get("/chat")
 def history(user=Depends(auth)):
-    return context(user)
+    ctx=context(user)
+    ctx.pop("pending",None)
+    return ctx
+
+import agent
+agent.register(sys.modules[__name__])
 
 @app.post("/chat")
 def chat(turn:Turn,user=Depends(auth)):
-    with locks[hash(user)%len(locks)]:
-        ctx=context(user)
-        current=execute(user,"get_cart",{})
-        text=turn.text.strip()
-        if not text:
-            raise HTTPException(422,"Enter a request")
-        if turn.voice and (turn.language != "en-IN" or re.search(r"[\u0900-\u0d7f]",text)):
-            raise HTTPException(422,"English voice commands only. Try English or type your request.")
-        original=turn.original_text or text
-        english=text if turn.original_text else None
-        text,locale,understood=normalize_language(text,turn.language)
-        if not understood and not turn.voice:
-            from planner import translate_text
-            translated=translate_text(original,locale)
-            if translated:
-                english=translated
-                text,locale,understood=normalize_language(translated,locale)
-        s=text.lower().strip(" .!?")
-        engine="rules"
-        action="clarify"
-        pick=re.fullmatch(r"(?:add|choose|take) (?:the )?(?:option )?(first|second|third|fourth|[1-4])(?: one| to (?:my )?cart)?",s)
-        blocked=False
-        if not understood:
-            msg="I could not safely interpret the full request. Try a simpler request or English."
-            ctx["matches"]=[]
-        elif (turn.voice or locale!="en-IN") and re.search(r"\b(add|choose|take|buy|confirm|checkout|pay|place order|remove|delete)\b",s) and not re.search(r"\b(remove|clear) (?:the )?(?:price|budget|time|rating) (?:limit|filter)\b",s):
-            blocked=True
-            msg="Voice is for finding food. Tap Add to change your bag and review it before checkout."
-        elif pick:
-            index=int(pick[1])-1 if pick[1].isdigit() else ["first","second","third","fourth"].index(pick[1])
-            if index>=len(ctx["matches"]):
-                msg="Which dish would you like? Search first, then say “add the first one”."
-            else:
-                item=ctx["matches"][index]["items"][0]
-                try:
-                    current=execute(user,"add_to_cart",dict(dish_id=item["id"],quantity=item["quantity"]))
-                    msg=f"Added {item['quantity']} × {item['name']}. Review your bag before confirming."
-                    action="add"
-                except ValueError as err:
-                    msg=str(err)
-        elif re.search(r"\b(confirm|checkout|pay|place (?:my |the )?order)\b",s):
-            msg="Open your bag to review the total and confirm there. No order was placed."
-        else:
-            f=current["filters"].copy()
-            if "baseline_filters" not in ctx:
-                # Direct menu/filter actions clear chat context. Capture their
-                # preferences before chat adds transient constraints.
-                if not ctx.get("searched"):
-                    ctx["baseline_filters"]=f.copy()
-                else:
-                    # Upgrade old sessions: previous chat-only diet/quantity
-                    # cannot be distinguished retroactively. Keep destination
-                    # and exclusions, and use ordinary defaults elsewhere.
-                    base=Filters().model_dump()
-                    base.update({k:f[k] for k in ("city","address","lat","lng","avoid")})
-                    ctx["baseline_filters"]=base
-            if re.search(r"\b(cart|bag)\b",s):
-                plan={"action":"cart"}
-            elif "track" in s or "order status" in s:
-                plan={"action":"track"}
-            else:
-                engine,plan=resolve(text,f,ctx,STORES,MENU,voice=turn.voice)
-            if isinstance(plan,str):
-                msg=plan
-                ctx["matches"]=[]
-            elif plan["action"]=="cart":
-                action="cart"
-                msg=current.get("warning") or ("Your bag totals ₹"+str(current["cart"]["total"]) if current["cart"]["items"] else "Your bag is empty.")
-            elif plan["action"]=="track":
-                action="track"
-                msg=execute(user,"track_order",{"order":current["last_order"]})["status"] if current["last_order"] else "No orders yet."
-            else:
-                action="search"
-                current=dispatch(user,"search_dishes",f,plan)
-                matches=current.pop("matches")
-                ctx.update(matches=matches,quantity=plan["quantity"],query=f["query"],searched=True,sort=plan["sort"])
-                msg=current["message"]
-                if matches and current["kind"]=="suggest":
-                    msg=f"Here are {len(matches)} options for {plan['quantity']} in {f['city']}. Prices include delivery."
-                if matches:
-                    msg=SORT_LABELS[plan["sort"]]+". "+msg
-        ctx["history"]=(ctx["history"]+[dict(user=original,english=english,reply=msg,engine=engine,action=action,language=locale,voice_reply=spoken_reply(locale,action,ctx["matches"],blocked))])[-12:]
-        with closing(connect()) as db, db:
-            db.execute("INSERT OR REPLACE INTO chats VALUES (?,?)",(user,json.dumps(ctx)))
-        return dict(**ctx,state=current)
+    return agent.turn(sys.modules[__name__],turn,user)
 
 @app.get("/browse")
 def browse(user=Depends(auth)):
@@ -525,17 +530,19 @@ def browse(user=Depends(auth)):
             row["cuisine"]=STORES[row["items"][0]["restaurant_id"]]["cuisine"]
         return dict(state=state,rows=rows,locations=[{k:r[k] for k in ("city","lat","lng","name")} for r in STORES.values() if r["is_open"]],sort=mode,quantity=quantity,alternative=fallback,active=bool(plan))
 
-def order_view(oid,raw,created):
+def order_view(oid,raw,created,cancelled=None):
     elapsed=max(0,time.time()-created)
-    status=["Accepted","Preparing","Out for delivery","Delivered"][min(3,int(elapsed/10))]
-    return dict(order=oid,created=created,status=status,bill=json.loads(raw),
+    status="CANCELLED" if cancelled is not None else (
+        "PLACED" if elapsed<5 else "ACCEPTED" if elapsed<10 else
+        "PREPARING" if elapsed<20 else "OUT_FOR_DELIVERY" if elapsed<30 else "DELIVERED")
+    return dict(order=oid,order_id=oid,created=created,status=status,bill=json.loads(raw),
                 progress=max(0,min(1,(elapsed-20)/10)))
 
 @app.get("/orders")
 def history_orders(user=Depends(auth)):
     with closing(connect()) as db:
         return [order_view(*r) for r in db.execute(
-            "SELECT id,bill,created FROM orders WHERE owner=? ORDER BY created DESC LIMIT 40",(user,))]
+            "SELECT id,bill,created,c.cancelled_at FROM orders o LEFT JOIN cancellations c ON o.id=c.order_id WHERE owner=? ORDER BY created DESC LIMIT 40",(user,))]
 
 
 # Optional channel shares the validated commerce tools.

@@ -3,7 +3,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DB_PATH=/data/twiggy.sqlite POR
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -u 10001 --create-home twiggy && mkdir /data && chown twiggy /data
-COPY main.py planner.py genie.py multilingual.py whatsapp_channel.py dishes.json restaurants.json index.html whatsapp.html ./
+COPY agent.py accounts.py contract.py main.py planner.py genie.py multilingual.py whatsapp_channel.py dishes.json restaurants.json index.html whatsapp.html ./
 COPY static ./static
 USER twiggy
 EXPOSE 8000

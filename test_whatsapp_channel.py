@@ -23,9 +23,9 @@ class WhatsAppTest(unittest.TestCase):
         self.assertIn("Total INR",self.chat("bag"))
         self.assertIn("exact",self.chat("confirm"))
         quote=self.chat("checkout").split("CONFIRM ")[-1]
-        self.assertIn("accepted",self.chat("CONFIRM "+quote))
+        self.assertIn("placed",self.chat("CONFIRM "+quote))
         self.assertIn("Cannot proceed",self.chat("CONFIRM "+quote))
-        self.assertIn("Accepted",self.chat("track"))
+        self.assertIn("PLACED",self.chat("track"))
     def test_disabled_and_signed_webhook(self):
         self.assertEqual(self.c.post("/webhooks/whatsapp",json={}).status_code,503)
         cfg={"WHATSAPP_ENABLED":"1","WHATSAPP_APP_SECRET":"secret","WHATSAPP_VERIFY_TOKEN":"verify","WHATSAPP_ACCESS_TOKEN":"fake","WHATSAPP_PHONE_NUMBER_ID":"123","WHATSAPP_GRAPH_VERSION":"v23.0","WHATSAPP_ALLOWED_SENDERS":"1001"}

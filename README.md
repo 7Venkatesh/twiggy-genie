@@ -1,98 +1,86 @@
-# Twiggy Genie v5.1
+# Twiggy Genie
 
-A food discovery and simulated ordering app using the India AI Open v1 catalogue. Single Python service, no JavaScript build step. All food images are AI illustrations, not actual restaurant photographs.
+[Open the demo](https://twiggy-genie-04uk.onrender.com/) · [API documentation](https://twiggy-genie-04uk.onrender.com/docs) · [Architecture](ARCHITECTURE.md) · [Test notes](HACKATHON_REPORT.md)
 
-## Windows quick start
+Conversational ordering for 120 restaurants and 3,000 dishes in six cities. Free-form interpretation is optional. The same typed tools serve Genie and external MCP clients. Orders, travel estimates, addresses, WhatsApp and payments are simulations. No money changes hands.
 
-Extract the ZIP. With Python 3.12 installed, double-click Start-Windows.cmd. It reuses compatible installed packages or sets up a virtual environment. The launcher opens http://127.0.0.1:8015 automatically (or a free port if busy). Keep the terminal open and press Ctrl+C in the terminal to stop. The first dependency installation requires network access. If you already have dependencies installed, use the following from this folder.
+## Try it in a minute
 
-    python run_local.py
+1. Use a guest session or open Profile → Sign in or create account. Register a fictional email (e.g. your own unique demo alias at example.com) and a disposable password of 10–128 characters. Sign out and sign back in with those credentials. No shared test password. Guest carts are separate.
+2. Pick Bengaluru, a nearby demo pin, and a budget of ₹500. Try “Vegetarian food without peanuts and gluten under ₹500”, then “cheapest first”, “add first”, and “make it two”. If nothing fits, choose a lower-priced option or review the limits. Catalogue labels cannot establish cross-contact safety.
+3. Try “swap the first for something less spicy”. Open the tool details. Type “checkout”, inspect the actual total, and type “yes” only to place that simulated order. “No” dismisses the preview. A fresh approval is required above ₹2,000. Use “track order”, “cancel my order” or “my usual”.
+4. English speech input and read-aloud are optional. Use HTTPS and allow the microphone only when desired. Wake listening can be disabled. Recording upload to Groq requires a separate Send action. Voice cannot place orders. Text also recognizes some Hinglish phrases, such as “mujhe teekha veg food 400 ke andar”.
 
-The launcher reuses a running local Ollama or starts one for this demo when available. It does not download models. With Ollama installed, pull the model once if needed.
+## Run locally
 
-    ollama pull qwen3-vl:4b-instruct
+Python 3.12. Run these commands from the repository root. Use 8000 for the default local origin.
 
-If the model is unavailable, times out or produces malformed output, the app uses English rules. Check the label under each chat response. The first model load can take over a minute. Direct actions and safety checks can run locally even with a model configured.
+```sh
+python -m venv .venv
+# Activate with .venv\Scripts\Activate.ps1 on Windows or source .venv/bin/activate on Linux
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
 
-## Voice chat
+Open [localhost](http://127.0.0.1:8000/). The bundled organizer JSON retains the supplied IDs. No keys are needed for the baseline. The included [.env.example](.env.example) shows local model settings. Native Python reads the process environment. Docker Compose reads .env. Set APP_ORIGIN to the exact HTTPS origin or let Render supply RENDER_EXTERNAL_URL. Use one worker and set DB_PATH to writable storage. On ephemeral storage a restart can clear accounts and orders.
 
-Final demo: voice recognition, wake acknowledgements, spoken replies, and Groq transcription use English only. Previous language preferences are ignored. Multilingual typed-text handling remains available but is not presented as a supported voice mode.
+For optional Groq planning set LLM_PROVIDER=groq, GROQ_API_KEY as a **server secret** and LLM_MODEL to a supported JSON-capable model. The existing blueprint sets the model. For local Ollama leave the provider unset and use LLM_URL and LLM_MODEL. Set LLM_URL empty to force the offline path. Only uncertain intent interpretation needs the planner. Simple commands execute locally. Model errors fall back to rules. Hosted planning can send user text and recent turns to a provider. Use fictional data. No secret belongs in a browser, commit or screenshot.
 
-Tap the microphone beside Ask Genie, allow microphone access and speak in English. The app uses the browser speech recognition service with English (India) requested. Use localhost or HTTPS. The browser may send audio to its speech service. The app sends only recognized text to the chat endpoint, where it can enter session history and the configured language model. Do not speak private information. This feature does not require an Ollama audio model.
+## Evaluator and MCP client
 
-Example conversation
+Create a **fresh isolated user** with a JSON POST to `/api/eval/token`. The only response field is `token`. Use it as a bearer credential on the same deployment for up to 24 hours. Evaluator profiles cannot be edited. Supported diets are veg, jain, eggetarian and nonveg. The default budget is ₹500. The last diet allows any dish subject to exclusions.
 
-1. Show vegetarian food under three hundred rupees, no peanuts.
-2. Only four stars and above.
-3. Fastest first.
-4. Show the cheapest first.
+```powershell
+$base = 'https://twiggy-genie-04uk.onrender.com'
+$body = @{city='Bengaluru'; diet='veg'; allergens=@('peanut'); budget=500} | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $body
+$headers = @{Authorization="Bearer $($session.token)"; Accept='application/json, text/event-stream'}
+$request = @{jsonrpc='2.0'; id=1; method='tools/list'; params=@{}} | ConvertTo-Json
+(Invoke-RestMethod -Method Post -Uri "$base/mcp" -ContentType 'application/json' -Headers $headers -Body $request).result.tools.name
+```
 
-Use Speak replies for audio feedback. Enable Hands-free during a turn to start listening again after each reply. Tap Stop, say "stop" while listening, close the panel or switch tabs to end listening. Without hands-free, tap the mic for each turn. Voice requests cannot add menu items or confirm an order. Check recognized text, dietary rules and labels before adding food. Use Preferences to change restrictions.
+For MCP Inspector select Streamable HTTP, the URL `https://twiggy-genie-04uk.onrender.com/mcp` and the Authorization header `Bearer <token>`. Use the server-side proxy, with no browser Origin forwarded, or explicitly configure a trusted APP_ORIGIN. Initialize and list tools. Run this sequence with returned IDs.
 
-If recognition is unavailable, check site microphone permissions and the browser's speech service. Try Chrome or use Windows + H with the chat input focused. Keyboard dictation is treated as typed chat. The speech service may require internet access. Browser tests used simulated recognition and speech synthesis events. No live microphone accuracy measurement was performed.
-
-## Profile and map
-
-Open the avatar to edit your name and optional contact fields. This is a local demo profile with no password. Names and contact fields stay in browser storage. Use made-up information. Your saved favourites and up to ten address pins are tied to this browser origin. Orders belong to your anonymous bearer session on the server. Clearing storage, using a different port or a different browser can start a new profile.
-
-A fresh session selects a random city and one of 24 example neighbourhood pins. Select Deliver to or Map to shuffle, change cities, move a pin, or choose a saved location. Confirm with Deliver here. Address text is a label. The map pin determines travel time. No GPS permission is used. When changing cities, items in the previous city must be removed or the original location restored.
-
-The street map requests visible tiles from https://tile.openstreetmap.org. The provider receives your IP and the approximate map area. Map data © OpenStreetMap contributors (https://www.openstreetmap.org/copyright). When tiles fail, the local geographic view shows neighbourhood labels and open demo restaurants. The dashed line and animated marker illustrate progress. They are not road navigation or a live courier. Order history stores the original location, receipt and simulated status. Pickup is at 20 seconds and delivery at 30 seconds. The displayed ETA is a separate catalogue estimate.
-
-## Demo sequence
-
-1. Select Mumbai and ask for chicken biryani. Follow up with "make it two", "cheapest first", then "add the first one".
-2. Try "confirm order". Open Bag, review the exact bill and click confirm. Watch simulated tracking. Reopen the chat after a refresh to see its history.
-3. For a high-value example, select Bengaluru, set the budget to 5000 and ETA to 180, search D0001 and increase to six portions in Bag. Confirm twice. No payments are taken.
-4. Set an allergy in Preferences and try a conflicting request. Restrictions stay active across turns. To loosen a limit or change diet use Preferences. This starts a new chat. New chat clears conversation and suggestions but retains current filters and bag. Saved hearts live in the browser and follow city and filters.
-
-## Docker Compose for a local demo
-
-    docker compose up --build
-
-Open http://localhost:8000. One worker, one named volume for SQLite. The default Compose model endpoint is on the host. If unreachable, use native Python for local Ollama or set a hosted endpoint in a private .env copied from .env.example. The Python launcher reads process environment variables, not .env. Do not expose an unauthenticated Ollama port to the internet.
-
-## Deploy to a Docker web service
-
-Use this directory as build context and Dockerfile as the build file. Bind the platform's PORT (default 8000). Set APP_ORIGIN to the exact HTTPS origin with no trailing slash and set the health path to /health. Use one instance and a writable persistent volume at /data for UID 10001. Supply the following environment variables through the host's configuration.
-
-| Name | Value |
+| Tool | Arguments and outcome |
 | --- | --- |
-| APP_ORIGIN | https://your-app.example |
-| LLM_URL | Full trusted HTTPS chat completions endpoint ending in /v1/chat/completions |
-| LLM_MODEL | Model ID supporting JSON object output, max_tokens and temperature 0 |
-| LLM_API_KEY | Private provider token, server only |
-| DB_PATH | /data/twiggy.sqlite |
-| REQUEST_LIMIT | Combined session creation and chat requests per client IP per minute, default 30 |
+| search_restaurants | Optional city, cuisine, query, veg, min_rating, max_price, max_eta, min_spice, max_spice, exclude_allergens, quantity and sort. Returns open eligible restaurants and ranked sample bills. |
+| get_menu | restaurant_id → catalogue dishes with eligible flags, labels and ETA. Check eligibility before selection. |
+| add_to_cart | dish_id, quantity → validated updated bag. |
+| view_cart | Empty object → items, fee, total, ETA and current constraints. |
+| preview_order | Empty object → exact bill, confirmation_id and expires. Show it to the user. |
+| place_order | confirmation_id only after explicit approval. If ask_again, obtain a separate yes and call again with the new ID. Returns order_id on success. |
+| track_order | order_id → status and progress. |
+| cancel_order | order_id → CANCELLED during the first two states. |
 
-The standalone container defaults to rules until LLM_URL is set. A remote model receives the current message, previous dish keyword and up to three recent user/assistant exchanges. Use fictional profiles. Avoid sharing addresses or medical details. Limit access to judges, configure HTTPS, request-size limits and provider spending caps. Use a separate identity and authorization service before any public commercial use.
+Additional tools cover quantity, replacement and legacy clients. Input and output JSON Schemas are discoverable. Validation failures set isError. External assistants must obtain genuine user approval. The server can verify quote state but cannot see another app’s UI.
 
-## Tests and evaluation
+## Tests and results
 
-    python -m unittest -v
-    python evaluate.py
-    python evaluate.py --chat
-    python smoke.py
+```sh
+python -m unittest -q
+python evaluate.py
+python evaluate.py --chat
+node test_genie_ui.cjs
+node test_voice_wake.cjs
+npm install --no-save --no-package-lock @modelcontextprotocol/sdk@1.32.3
+node mcp_check.cjs
+# Optional live round trip. Creates and cancels one simulated order.
+node mcp_check.cjs https://twiggy-genie-04uk.onrender.com
+```
 
-Start Ollama before running model evaluations directly. The first evaluation uses the original ask_genie tool. The second passes profile filters and user text to /chat in isolated sessions. It records engine, outcomes, suggestions and tool traces in chat-results.json. Test clients raise their own rate limit for evaluation. Neither path sends expected answers to the planner. The scripted user selects the first result and simulates approvals where suggestions exist. Substitutions and unresolved cases are reported separately. The 40 examples contain repeated wording, so the score is a development check only. smoke.py prints a six-turn Mumbai conversation.
+Use Node 22+ for the JS checks. The no-URL client uses the official TypeScript SDK with an in-process FastAPI test adapter over pipes. A URL uses actual HTTP. The offline evaluation runs all 40 supplied intents in separate profiles, simulates a buyer choosing the first match, previews, approves and tracks when a match exists. It records JSON locally. Results are development measurements, including repeated requests. They do not measure hidden tests. Latency excludes Render and hosted inference.
 
-## Release checks
+| Path | Task success | Measured violation cases | Average tool calls | Mean latency | Model cost |
+| --- | --- | --- | --- | --- | --- |
+| ask_genie over MCP | 34/40 (85%) | 0 | 5.00 | 75.13 ms | $0 |
+| Genie chat + MCP checkout | 34/40 (85%) | 0 | 5.67 | 94.37 ms | $0 |
 
-The 18 automated tests cover catalogue loading, checkout, session boundaries, chat sorting, address changes, historical order destinations, all four simulated statuses and all six cities. The earlier model-run chat-results.json is retained as chat-results-v4.json for comparison. Use evaluate.py --chat for a new run with your configured model.
+24 scenarios reached tracking. Others include clarification, refusal and unavailable meals. Each path had three unresolved requests, two substitutions and one unmet high-value scenario. The checks cover city, availability, labels, declared diet, price arithmetic, budgets and applicable spice/time limits. A zero count covers only those checks.
 
-## Scope
+## Feature status and AI usage log
 
-The model extracts a read-only plan. Deterministic code executes actions and supplies replies. This is a limited menu assistant. It may miss unusual wording or unlisted allergies. Delivery uses a flat INR 20 fee, longest prep time and estimated travel at 20 km/h from supplied coordinates or the selected city centre. No real dispatch, payment, account recovery or verified allergen safety. The JSON-RPC endpoint implements a subset of MCP. External MCP client interoperability has not been certified.
-
-## Groq + Render cloud demo
-Use a fresh repository under your own GitHub account, not a teammate's account. Verify the competition brief permits sharing the supplied dataset and repository visibility before publication. Never commit a provider token, .env, SQLite database or real profile details. The deployment files contain sample menus, images and code only.
-
-Render: create a Blueprint from the repository using render.yaml, choose the Free web service and set GROQ_API_KEY in Render's private environment variable prompt (get a key at https://console.groq.com/keys). The model is qwen/qwen3.8-27b. The provider switch selects the fixed official Groq endpoint and validates all plans through the same Pydantic schema; invalid output, unavailable credentials or rate limits fall back to rules. No orders are real. Local Ollama remains the default when LLM_PROVIDER is unset. Render supplies RENDER_EXTERNAL_URL as the allowed origin.
-
-Free Render sleeps after inactivity and resets the ephemeral SQLite database when it spins down; order history and anonymous sessions are not guaranteed to survive. Use fictional profiles. Free cloud API quotas are limited and the live model must be tested with the actual key. Do not enable paid billing just for the trial. The application must pass a fresh HTTPS smoke test before the public link is submitted. No credentials or submissions are included.
-
-### Expanded Genie and WhatsApp share (v5.2)
-The wider chat panel shows eight ranked dishes at a time; View more progressively reveals the complete validated browse result. The MCP response keeps its original four featured picks. Select additional dishes with their Add buttons. Review the bill, then optionally open an explicitly simulated WhatsApp order draft; you choose a recipient and send manually. No actual restaurant number, address, payment or automatic message is provided. This does not replace the in-app explicit checkout confirmation.
-
-## WhatsApp conversational channel (demo)
-Open /whatsapp-demo for an interactive chat simulation using the same real backend, quote and order tracking; no actual WhatsApp messages. Example: city Hyderabad → vegetarian under 300 no peanuts → add 1 → checkout → CONFIRM <quote> → track. The official WhatsApp webhook endpoints /webhooks/whatsapp remain disabled by default and require an authorized Meta test sender plus explicit opt-in. Set WHATSAPP_ENABLED=1 only after configuring private WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_GRAPH_VERSION (supported current version in your Meta app), and WHATSAPP_ALLOWED_SENDERS (comma-separated opted-in test numbers, country code). Subscribe to messages in Meta's app dashboard. Signature verification, per-sender sessions, allowlist and duplicate message ID rejection are implemented; live delivery is NOT verified. See https://developers.facebook.com/docs/graph-api/webhooks/getting-started/ and https://developers.facebook.com/documentation/business-messaging/whatsapp/overview. No real restaurant orders, no payment, don't collect actual addresses. Free Render resets temporary state on restart.
+- Working in local integration tests — account and profile isolation, evaluator tokens, eight required tools, chat edits, multi-allergen filtering, confirmation, cancellation, streaming events and the simulated lifecycle.
+- Optional — Groq/Local Ollama planning, speech in/out, prior-order suggestion, typed Hinglish patterns, delivery map, WhatsApp simulator. Browser speech accuracy and hosted model availability depend on the environment.
+- Limitations — single worker, synthetic catalogue, short-lived storage on free hosting, no verified email or password recovery, no real orders, no group links, no full multilingual voice. The recommender can ask for a rephrase or decline a swap.
+- 21–26 Dec 2026 — AI assistance for the Python prototype, UI, dataset integration, service setup, voice, model planning, tests and debugging. Generated food illustrations are illustrative.
+- 27 Dec 2026 — OpenAI Codex assisted with the rubric audit, evaluator and account APIs, protocol names, confirmation flow, constraint parsing, chat UX, tests and documentation. [Test notes](HACKATHON_REPORT.md) describe evidence and limitations. Review implementation and results independently before the walkthrough.

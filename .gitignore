@@ -5,3 +5,6 @@ __pycache__
 *.tmp
 *.zip
 .git
+results.json
+chat-results.json
+node_modules/
