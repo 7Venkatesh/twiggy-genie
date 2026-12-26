@@ -355,7 +355,7 @@ def health():
 from multilingual import normalize as normalize_language, spoken_reply
 
 class Turn(Empty):
-    language: Literal['en-IN','te-IN','hi-IN','kn-IN']='en-IN'
+    language: Literal['en-IN','te-IN','hi-IN','kn-IN','ml-IN','ta-IN','mr-IN']='en-IN'
     voice: bool=False
     text: str=Field(min_length=1,max_length=500)
 

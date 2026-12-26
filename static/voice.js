@@ -5,8 +5,9 @@
  const mic='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>'
  const button=$('listen'),words=$('words'),end=$('endVoice'),read=$('readReply'),auto=$('handsFree')
  $('voiceStart').innerHTML=button.innerHTML=mic
- let generation=0,listener=null,watchdog,restart,utterance
- const language=$('voiceLanguage'); const available=['en-IN','te-IN','hi-IN','kn-IN'];
+ let generation=0,listener=null,watchdog,restart,utterance,reviewKey=null
+ const review=$('voiceReview'),transcript=$('voiceTranscript')
+ const language=$('voiceLanguage'); const available=['en-IN','te-IN','hi-IN','kn-IN','ml-IN','ta-IN','mr-IN'];
  try{const saved=localStorage.getItem('genieVoiceLanguage');if(available.includes(saved))language.value=saved}catch{}
  language.onchange=()=>{stop('Language changed. Tap the mic to speak.');try{localStorage.setItem('genieVoiceLanguage',language.value)}catch{}}
  const active=key=>generation===key&&drawer.open&&!$('send').hidden&&!document.hidden
@@ -19,6 +20,7 @@
  }
  function stop(message='Tap the mic to speak'){
   generation++
+  review.hidden=true;transcript.value='';reviewKey=null
   clearTimeout(watchdog);clearTimeout(restart)
   const r=listener;listener=null
   if(r)try{r.abort()}catch{}
@@ -86,7 +88,9 @@
     if(!list.length||!list.every(v=>v.isFinal))return
     clearTimeout(watchdog);listener=null
     try{r.stop()}catch{}
-    submit(key,text)
+    if(!text||text.length>500){stop('Please try a shorter request.');return}
+    if(/^(stop|cancel|stop listening|end voice chat)[.!?]*$/i.test(text)){stop('Voice chat ended');return}
+    reviewKey=key;transcript.value=text;review.hidden=false;status('Review or edit the transcript before searching.','review');transcript.focus()
    }
    r.onend=()=>{if(active(key)&&r===listener)stop('No speech detected. Tap the mic to try again.')}
    r.onerror=e=>{
@@ -101,10 +105,12 @@
  $('voiceStart').onclick=()=>{
   if(busy||!state)return
   openPanel('✦ Genie voice',true)
-  el(panel,'div','Choose English, Telugu, Hindi or Kannada and ask for food, budget or delivery speed.','bubble')
+  el(panel,'div','Choose your preferred language and ask for food, budget or delivery speed.','bubble')
   el(panel,'p','Voice searches and filters the menu. Tap Add to change your bag.')
   listen()
  }
+ $('voiceConfirm').onclick=()=>{if(reviewKey===null||!active(reviewKey))return;const key=reviewKey,text=transcript.value.trim();if(!text)return;review.hidden=true;reviewKey=null;submit(key,text)}
+ $('voiceCancel').onclick=()=>stop('Speech discarded. Tap the mic to retry.')
  button.onclick=()=>{if(listener)stop('Listening stopped');else listen()}
  end.onclick=()=>stop('Voice chat ended')
  auto.onchange=()=>{if(!auto.checked&&$('voiceBar').dataset.mode==='waiting')stop()}

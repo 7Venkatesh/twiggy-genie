@@ -152,7 +152,7 @@ function conversation(data){
  if(!data.history.length)el(panel,'div','Tell me your meal, budget and diet. Then try “make it two” or “cheapest first”.','bubble')
  let last
  for(const t of data.history){
- last=el(panel,'div',t.user,'bubble mine');el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+ last=el(panel,'div',t.user,'bubble mine');el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');if(t.voice_reply)el(panel,'div',t.voice_reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
  }
  if(data.matches.length){
  const sorts=el(panel,'div','','flex')
