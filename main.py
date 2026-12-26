@@ -52,7 +52,7 @@ traffic={}
 async def local(request: Request, call_next):
     if request.headers.get("origin") not in (None, "http://127.0.0.1:8000","http://localhost:8000",os.getenv("APP_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL")):
         return Response(status_code=403)
-    if request.url.path in ("/chat","/session","/whatsapp-demo/message") and request.method=="POST":
+    if request.url.path in ("/chat","/session","/whatsapp-demo/message","/voice/translate") and request.method=="POST":
         now=time.monotonic()
         ip=request.client.host if request.client else "local"
         recent=[t for t in traffic.get(ip,[]) if now-t<60]
@@ -390,7 +390,26 @@ def health():
 
 from multilingual import normalize as normalize_language, spoken_reply
 
+class TranslationRequest(Empty):
+    language: Literal['en-IN','te-IN','hi-IN','kn-IN','ml-IN','ta-IN','mr-IN']='en-IN'
+    text: str=Field(min_length=1,max_length=500)
+
+@app.post("/voice/translate")
+def voice_translate(a:TranslationRequest,user=Depends(auth)):
+    from planner import translate_text
+    raw=a.text.strip()
+    if not raw:raise HTTPException(422,"Enter a request first.")
+    # Local normalization is retained on provider failure for fully understood native text.
+    local,locale,understood=normalize_language(raw,a.language)
+    if locale=="en-IN" and raw.isascii():return {"english":raw,"engine":"English"}
+    translated=translate_text(raw,locale)
+    if translated:return {"english":translated,"engine":"Groq"}
+    if understood and local!=raw and not re.search(r"[\u0900-\u0d7f]",local):
+        return {"english":local,"engine":"Local"}
+    raise HTTPException(422,"Translation unavailable. Please edit the English request manually.")
+
 class Turn(Empty):
+    original_text: str|None=Field(default=None,max_length=500)
     language: Literal['en-IN','te-IN','hi-IN','kn-IN','ml-IN','ta-IN','mr-IN']='en-IN'
     voice: bool=False
     text: str=Field(min_length=1,max_length=500)
@@ -412,8 +431,15 @@ def chat(turn:Turn,user=Depends(auth)):
         text=turn.text.strip()
         if not text:
             raise HTTPException(422,"Enter a request")
-        original=text
+        original=turn.original_text or text
+        english=text if turn.original_text else None
         text,locale,understood=normalize_language(text,turn.language)
+        if not understood and not turn.voice:
+            from planner import translate_text
+            translated=translate_text(original,locale)
+            if translated:
+                english=translated
+                text,locale,understood=normalize_language(translated,locale)
         s=text.lower().strip(" .!?")
         engine="rules"
         action="clarify"
@@ -466,7 +492,7 @@ def chat(turn:Turn,user=Depends(auth)):
                     msg=f"Here are {len(matches)} options for {plan['quantity']} in {f['city']}. Prices include delivery."
                 if matches:
                     msg=SORT_LABELS[plan["sort"]]+". "+msg
-        ctx["history"]=(ctx["history"]+[dict(user=original,reply=msg,engine=engine,action=action,language=locale,voice_reply=spoken_reply(locale,action,ctx["matches"],blocked))])[-12:]
+        ctx["history"]=(ctx["history"]+[dict(user=original,english=english,reply=msg,engine=engine,action=action,language=locale,voice_reply=spoken_reply(locale,action,ctx["matches"],blocked))])[-12:]
         with closing(connect()) as db, db:
             db.execute("INSERT OR REPLACE INTO chats VALUES (?,?)",(user,json.dumps(ctx)))
         return dict(**ctx,state=current)

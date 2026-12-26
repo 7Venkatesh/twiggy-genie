@@ -22,3 +22,5 @@
 #testVoice{font-size:12px;border:1px solid #dedede;padding:5px 8px;border-radius:8px;background:white;color:#333}
 
 .record-controls{margin:5px 0;font-size:12px}.record-controls button{border:1px solid #ddd;border-radius:8px;padding:5px 8px;background:white;color:#333}.record-controls small{display:block;margin-top:3px}
+
+#englishReview[hidden]{display:none}#voiceEnglish{display:block;width:100%;box-sizing:border-box;border:1px solid #deaf82;border-radius:7px;padding:7px;font:inherit;resize:vertical;margin:5px 0;background:#fff}

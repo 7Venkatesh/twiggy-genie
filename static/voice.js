@@ -3,7 +3,7 @@
  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition,synth=window.speechSynthesis
  const mic='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>'
  const button=$('listen'),words=$('words'),end=$('endVoice'),read=$('readReply'),auto=$('handsFree'),language=$('voiceLanguage')
- const review=$('voiceReview'),transcript=$('voiceTranscript')
+ const review=$('voiceReview'),transcript=$('voiceTranscript'),englishReview=$('englishReview'),english=$('voiceEnglish'),confirm=$('voiceConfirm');let reviewingEnglish=false,translationSequence=0
  $('voiceStart').innerHTML=button.innerHTML=mic
  const languages=['en-IN','te-IN','hi-IN','kn-IN','ml-IN','ta-IN','mr-IN']
  try{const saved=localStorage.getItem('genieVoiceLanguage');if(languages.includes(saved))language.value=saved}catch{}
@@ -28,7 +28,7 @@
   button.disabled=mode==='working'
  }
  function stop(message='Tap the mic to speak'){
-  generation++;window.cancelGenieRecording?.();review.hidden=true;transcript.value='';reviewKey=null
+  generation++;translationSequence++;window.cancelGenieRecording?.();review.hidden=true;englishReview.hidden=true;transcript.value='';english.value='';reviewKey=null;reviewingEnglish=false;confirm.disabled=false
   clearTimeout(watchdog);clearTimeout(restart)
   const r=listener;listener=null;if(r)try{r.abort()}catch{}
   if(utterance){utterance=null;synth?.cancel()}
@@ -37,8 +37,7 @@
  window.stopGenieVoice=stop
  window.reviewGenieTranscript=text=>{
   if(!drawer.open||document.hidden||$('send').hidden||!text||text.length>500)return
-  stop();reviewKey=generation;transcript.value=text;review.hidden=false
-  status('Review or edit the transcript before searching.','review');transcript.focus()
+  stop();showReview(generation,text)
  }
  function preferredWake(){
   try{return localStorage.getItem('genieWakePreference')!=='off'}catch{return true}
@@ -70,12 +69,12 @@
   status('Genie is speaking.','speaking')
   say(key,last.voice_reply||english,last.language||'en-IN',english,()=>done(key))
  }
- async function submit(key,text){
+ async function submit(key,text,original=null){
   if(!active(key))return
   if(!text||text.length>500){stop('Please try a shorter request.');return}
   if(/^(stop|cancel|stop listening|end voice chat)[.!?]*$/i.test(text)){stop('Voice chat ended');return}
   status('Finding matches.','working')
-  try{const data=await send(text,true,language.value);if(active(key))respond(key,data)}
+  try{const data=await send(text,true,language.value,original);if(active(key))respond(key,data)}
   catch(e){if(active(key)){if(auto.checked)done(key,e.message);else stop(e.message)}}
  }
  function wakeMatch(text){
@@ -123,8 +122,7 @@
     clearTimeout(watchdog);listener=null;try{r.stop()}catch{}
     if(!text||text.length>500){if(auto.checked)schedule(key,true,'Please try a shorter request.');else stop('Please try a shorter request.');return}
     if(/^(stop|cancel|stop listening|end voice chat)[.!?]*$/i.test(text)){stop('Voice chat ended');return}
-    reviewKey=key;transcript.value=text;review.hidden=false
-    status('Review or edit the transcript before searching.','review');transcript.focus()
+    showReview(key,text)
    }
    r.onend=()=>{if(active(key)&&r===listener)rearm(key,r,true,auto.checked?'Ready for your wake phrase.':'No speech detected. Tap the mic to try again.')}
    r.onerror=e=>{
@@ -151,7 +149,38 @@
   status('Testing speaker.','speaking')
   say(key,greetings[language.value],language.value,greetings['en-IN'],()=>{read.checked=checked;done(key,'Speech test finished. Tap wake word to use Genie.')})
  }
- $('voiceConfirm').onclick=()=>{if(reviewKey===null||!active(reviewKey))return;const key=reviewKey,text=transcript.value.trim();if(!text)return;review.hidden=true;reviewKey=null;submit(key,text)}
+ function needsTranslation(text){return language.value!=='en-IN'||/[^\x00-\x7F]/.test(text.replace(/[₹’“”]/g,''))}
+ function resetTranslation(){
+  translationSequence++;reviewingEnglish=false;englishReview.hidden=true;english.value='';confirm.disabled=false
+  confirm.textContent=needsTranslation(transcript.value)?'Translate to English (Groq)':'Confirm and search'
+ }
+ function showReview(key,text){
+  reviewKey=key;transcript.value=text;review.hidden=false;resetTranslation()
+  status('Review the transcript. Translate non-English speech before filtering.','review');transcript.focus()
+ }
+ transcript.oninput=resetTranslation
+ confirm.onclick=async()=>{
+  if(reviewKey===null||!active(reviewKey)||confirm.disabled)return
+  const key=reviewKey,original=transcript.value.trim();if(!original)return
+  if(needsTranslation(original)&&!reviewingEnglish){
+   const seq=++translationSequence;confirm.disabled=true;status('Translating the reviewed request into English.','working')
+   try{
+    const data=await api('/voice/translate',{text:original,language:language.value})
+    if(!active(key)||seq!==translationSequence||reviewKey!==key)return
+    english.value=data.english;status('Confirm the English interpretation before searching.','review')
+   }catch(e){
+    if(!active(key)||seq!==translationSequence||reviewKey!==key)return
+    english.value='';status(e.message+' Enter English text below.','review')
+   }finally{
+    if(active(key)&&seq===translationSequence&&reviewKey===key){reviewingEnglish=true;englishReview.hidden=false;confirm.textContent='Confirm and search';confirm.disabled=false;english.focus()}
+   }
+   return
+  }
+  const text=(reviewingEnglish?english.value:original).trim()
+  if(!text||text.length>500)return
+  if(/[\u0900-\u0d7f]/.test(text)){status('Please enter the English interpretation to search.','review');return}
+  review.hidden=true;reviewKey=null;translationSequence++;submit(key,text,reviewingEnglish?original:null)
+ }
  $('voiceCancel').onclick=()=>{if(auto.checked){review.hidden=true;reviewKey=null;done(generation,'Speech discarded. Ready for your wake phrase.')}else stop('Speech discarded. Tap the mic to retry.')}
  button.onclick=()=>{if(listener||auto.checked)stop('Listening stopped');else listen()}
  end.onclick=()=>stop('Voice chat ended')

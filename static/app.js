@@ -152,7 +152,7 @@ function conversation(data){
  if(!data.history.length)el(panel,'div','Tell me your meal, budget and diet. Then try “make it two” or “cheapest first”.','bubble')
  let last
  for(const t of data.history){
- last=el(panel,'div',t.user,'bubble mine');el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');if(t.voice_reply)el(panel,'div',t.voice_reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+ last=el(panel,'div',t.user,'bubble mine');if(t.english&&t.english!==t.user)el(panel,'small','English: '+t.english);el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');if(t.voice_reply)el(panel,'div',t.voice_reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
  }
  if(data.matches.length){
  const sorts=el(panel,'div','','flex')
@@ -177,7 +177,7 @@ function conversation(data){
  btn(panel,'View bag',()=>showBag(),'dark')
  if(last)panel.scrollTop=last.offsetTop-panel.offsetTop-15
 }
-async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN'){
+async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN',original_text=null){
  if(!voice)window.stopGenieVoice?.()
  if(busy)return
  if(!text.trim()){conversation(await api('/chat'));return}
@@ -185,7 +185,7 @@ async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN'
  try{
  openPanel('✦ Genie chat',true);el(panel,'div',text,'bubble mine');el(panel,'p','Checking menus and delivery times…')
  $('send').querySelector('button').disabled=true
- const data=await api('/chat',{text,voice,language});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);return data
+ const data=await api('/chat',{text,voice,language,original_text});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);return data
  }finally{busy=false;$('send').querySelector('button').disabled=false}
 }
 for(const id of ['send','ask'])$(id).onsubmit=e=>{e.preventDefault();const i=$(id).querySelector('input');if(!busy){go(()=>send(i.value));i.value=''}}
