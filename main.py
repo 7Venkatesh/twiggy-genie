@@ -52,7 +52,7 @@ traffic={}
 async def local(request: Request, call_next):
     if request.headers.get("origin") not in (None, "http://127.0.0.1:8000","http://localhost:8000",os.getenv("APP_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL")):
         return Response(status_code=403)
-    if request.url.path in ("/chat","/session") and request.method=="POST":
+    if request.url.path in ("/chat","/session","/whatsapp-demo/message") and request.method=="POST":
         now=time.monotonic()
         ip=request.client.host if request.client else "local"
         recent=[t for t in traffic.get(ip,[]) if now-t<60]
@@ -450,3 +450,9 @@ def history_orders(user=Depends(auth)):
     with closing(connect()) as db:
         return [order_view(*r) for r in db.execute(
             "SELECT id,bill,created FROM orders WHERE owner=? ORDER BY created DESC LIMIT 40",(user,))]
+
+
+# Optional channel shares the validated commerce tools.
+import sys
+from whatsapp_channel import register
+register(sys.modules[__name__])
