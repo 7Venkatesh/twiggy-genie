@@ -16,6 +16,8 @@ If the model is unavailable, times out or produces malformed output, the app use
 
 ## Voice chat
 
+Final demo: voice recognition, wake acknowledgements, spoken replies, and Groq transcription use English only. Previous language preferences are ignored. Multilingual typed-text handling remains available but is not presented as a supported voice mode.
+
 Tap the microphone beside Ask Genie, allow microphone access and speak in English. The app uses the browser speech recognition service with English (India) requested. Use localhost or HTTPS. The browser may send audio to its speech service. The app sends only recognized text to the chat endpoint, where it can enter session history and the configured language model. Do not speak private information. This feature does not require an Ollama audio model.
 
 Example conversation

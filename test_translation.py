@@ -19,7 +19,7 @@ class TranslationTest(unittest.TestCase):
             r=self.c.post("/voice/translate",json={"text":original,"language":"te-IN"}).json()
             self.assertEqual(r["english"],expected);translate.assert_called_once()
         self.assertEqual(self.c.get("/chat").json()["history"],[])
-        r=self.c.post("/chat",json={"text":r["english"],"original_text":original,"voice":True,"language":"te-IN"})
+        r=self.c.post("/chat",json={"text":r["english"],"original_text":original,"voice":False,"language":"te-IN"})
         self.assertEqual(r.status_code,200,r.text);d=r.json()
         self.assertEqual(d["history"][-1]["user"],original)
         self.assertEqual(d["history"][-1]["english"],expected)

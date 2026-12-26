@@ -19,15 +19,16 @@ const c={window,document,drawer,SpeechSynthesisUtterance:Utterance,panel:{},$:el
 vm.runInNewContext(fs.readFileSync('static/voice.js','utf8'),c)
 const latest=()=>instances.at(-1)
 async function run(){
- element('voiceLanguage').value='te-IN';element('readReply').checked=true;
+ element('voiceLanguage').value='te-IN';element('readReply').checked=true; // An old preference must not affect the actual recognizer.
  assert.equal(window.startGenieWake(),true);assert.equal(element('handsFree').checked,true);assert.equal(latest().lang,'en-IN')
  latest().say('background conversation');assert.equal(sent.length,0);tick()
  latest().onend();assert.equal(element('handsFree').checked,true);tick()
- latest().say('Twiggy Genie');assert.equal(spoken.at(-1).lang,'en-IN');assert.match(spoken.at(-1).text,/listening/);tick();assert.equal(latest().lang,'te-IN');latest().say('spicy biryani')
+ latest().say('Twiggy Genie');assert.equal(spoken.at(-1).lang,'en-IN');assert.match(spoken.at(-1).text,/listening/);tick();assert.equal(latest().lang,'en-IN');latest().say('spicy biryani')
  await new Promise(setImmediate)
- assert.equal(sent[0].text,'spicy biryani');assert.equal(sent[0].original,'spicy biryani');assert.equal(element('voiceReview').hidden,true);tick()
+ assert.equal(sent[0].text,'spicy biryani');assert.equal(sent[0].original,null);assert.equal(sent[0].language,'en-IN');assert.equal(element('voiceReview').hidden,true);tick()
  latest().say('Twiggy dosa');await new Promise(setImmediate);assert.equal(sent[1].text,'dosa');tick()
  latest().say('Genie vegetarian food');await new Promise(setImmediate);assert.equal(sent[2].text,'vegetarian food');assert.equal(sent.length,3)
+ window.reviewGenieTranscript('spicy biryani under 300');await new Promise(setImmediate);assert.equal(sent.length,3);assert.equal(element('voiceReview').hidden,false);element('voiceConfirm').onclick();await new Promise(setImmediate);assert.equal(sent[3].language,'en-IN');
  handlers.close();assert.equal(element('handsFree').checked,false);assert.equal(element('voiceReview').hidden,true);
  assert.equal(window.startGenieWake(),true);element('handsFree').checked=false;element('handsFree').onchange();assert.equal(window.startGenieWake(),false);assert.equal(element('handsFree').checked,false)
  console.log('Wake phrase, silence restart, transcript gating, cancel and close tests passed.')

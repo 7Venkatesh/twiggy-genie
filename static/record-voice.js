@@ -27,11 +27,11 @@
     clearTimeout(timeout);clearTracks();recorder=null;record.textContent='Record with Groq'
     blob=new Blob(chunks,{type:(r.mimeType||'audio/webm').split(';')[0]})
     if(blob.size<200||blob.size>400000){stateText.textContent='Recording empty or too large. Please retry.';blob=null;return}
-    sendBtn.hidden=discard.hidden=false;stateText.textContent='Recording ready. Send to Groq for text transcription, or discard.'
+    sendBtn.hidden=discard.hidden=false;stateText.textContent='English recording ready. Send to Groq for transcription, or discard.'
    }
    r.onerror=()=>{cancel();stateText.textContent='Microphone recording failed.'}
    r.start();record.textContent='Stop recording';discard.hidden=false
-   stateText.textContent='Recording your request (maximum 15 seconds).'
+   stateText.textContent='Recording your English request (maximum 15 seconds).'
    timeout=setTimeout(()=>{if(v===version&&r.state==='recording')r.stop()},15000)
   }catch{cancel();stateText.textContent='Microphone unavailable. Check browser permissions.'}
  }

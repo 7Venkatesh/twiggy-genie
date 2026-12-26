@@ -26,4 +26,5 @@ class VoiceRecordingTest(unittest.TestCase):
                 r=self.client.post("/voice/transcribe",content=fake,headers=headers)
                 self.assertEqual(r.status_code,200,r.text)
                 self.assertEqual(r.json()["text"],"spicy biryani under 300")
+            self.assertEqual(cls.return_value.__aenter__.return_value.post.call_args.kwargs["data"]["language"],"en")
             self.assertEqual(self.client.post("/voice/transcribe",content=fake,headers=headers).status_code,429)

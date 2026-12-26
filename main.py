@@ -113,7 +113,7 @@ async def transcribe_voice(request:Request,user=Depends(auth)):
             resp=await client.post("https://api.groq.com/openai/v1/audio/transcriptions",
                 headers={"Authorization":"Bearer "+key},
                 files={"file":("request."+exts[mime],bytes(audio),mime)},
-                data={"model":"whisper-large-v3-turbo","response_format":"json","temperature":"0"})
+                data={"model":"whisper-large-v3-turbo","language":"en","response_format":"json","temperature":"0"})
             if resp.status_code==429:raise HTTPException(429,"Groq speech quota reached. Try text or browser voice.")
             resp.raise_for_status()
             text=resp.json().get("text","").strip()
@@ -431,6 +431,8 @@ def chat(turn:Turn,user=Depends(auth)):
         text=turn.text.strip()
         if not text:
             raise HTTPException(422,"Enter a request")
+        if turn.voice and (turn.language != "en-IN" or re.search(r"[\u0900-\u0d7f]",text)):
+            raise HTTPException(422,"English voice commands only. Try English or type your request.")
         original=turn.original_text or text
         english=text if turn.original_text else None
         text,locale,understood=normalize_language(text,turn.language)
