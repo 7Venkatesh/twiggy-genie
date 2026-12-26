@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=56"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=58"></script><link rel="stylesheet" href="/static/voice.css?v=58"></head>
+<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=59"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=59"></script><link rel="stylesheet" href="/static/voice.css?v=58"></head>
 <body class="starting">
 <header><nav class="wrap">
 <a href="/" class="logo"><span>✦</span>twiggy<em>genie</em></a>
@@ -30,7 +30,7 @@
 <button id="more" hidden>Show more dishes ↓</button>
 <footer>Twiggy Genie · Simulated orders · Illustrative food images · ₹20 delivery included in totals. Allergen labels come from the catalogue. Cross-contact is unknown.</footer>
 </main>
-<button class="floating dark" id="talk">✦ &nbsp; Genie chat</button>
+<button class="floating dark" id="talk" aria-label="Genie chat, opens with wake listening" title="Opens Genie chat and starts wake listening unless disabled">✦ &nbsp; Genie chat</button>
 <dialog id="drawer"><div class="heading"><h2 id="label"></h2><button id="close" aria-label="Close">×</button></div><div id="panel"></div>
 <section id="voiceBar" hidden>
 <div class="voiceRow">
@@ -39,7 +39,7 @@
 <button type="button" id="endVoice" hidden>Stop</button>
 </div>
 <div id="voiceReview" hidden><label for="voiceTranscript">Confirm what Genie heard</label><textarea id="voiceTranscript" maxlength="500" rows="2" aria-label="Edit recognized speech"></textarea><div class="voice-review-actions"><button type="button" id="voiceConfirm" class="hot">Confirm and search</button><button type="button" id="voiceCancel">Cancel</button></div></div><div class="voiceOpts"><button type="button" id="testVoice">Test speaker</button><label><input type="checkbox" id="readReply" checked> Speak replies</label>
-<label><input type="checkbox" id="handsFree"> Wake word (Twiggy Genie, Twiggy, Genie)</label></div>
+<label><input type="checkbox" id="handsFree"> Wake listening (default on; turn off anytime)</label></div>
 <label class="voice-language" for="voiceLanguage">Speech language <select id="voiceLanguage"><option value="en-IN">English</option><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option><option value="kn-IN">Kannada</option><option value="ml-IN">Malayalam</option><option value="ta-IN">Tamil</option><option value="mr-IN">Marathi</option></select></label><small> · Your browser may process audio online.</small>
 </section>
 <form id="send" hidden><input maxlength="500" required aria-label="Message Genie" placeholder="Ask a follow-up…"><button class="hot">Send ↑</button></form></dialog>

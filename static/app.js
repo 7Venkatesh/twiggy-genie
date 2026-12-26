@@ -190,7 +190,14 @@ async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN'
 }
 for(const id of ['send','ask'])$(id).onsubmit=e=>{e.preventDefault();const i=$(id).querySelector('input');if(!busy){go(()=>send(i.value));i.value=''}}
 $('examples').onclick=e=>{if(e.target.tagName==='BUTTON')go(()=>send(e.target.textContent+' food'))}
-$('talk').onclick=()=>go(()=>send(''))
+$('talk').onclick=()=>go(async()=>{
+ if(busy||!state)return
+ openPanel('Genie chat',true)
+ el(panel,'p','Opening your conversation. Wake listening starts automatically unless you turn it off.')
+ window.startGenieWake?.()
+ const data=await api('/chat')
+ if(drawer.open&&!$('send').hidden)conversation(data)
+})
 $('prefs').onclick=preferences;$('bag').onclick=()=>showBag();$('close').onclick=()=>drawer.close()
 
 $('veg').onclick=()=>go(()=>apply({diet:state.filters.diet==='any'?'veg':'any'}))

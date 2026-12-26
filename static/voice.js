@@ -35,6 +35,14 @@
   auto.checked=false;status(message)
  }
  window.stopGenieVoice=stop
+ function preferredWake(){
+  try{return localStorage.getItem('genieWakePreference')!=='off'}catch{return true}
+ }
+ window.startGenieWake=()=>{
+  if(!drawer.open||$('send').hidden||document.hidden||busy)return false
+  if(!preferredWake()){status('Wake listening is off. Enable it or tap the mic.');return false}
+  auto.checked=true;listen(true);return true
+ }
  function schedule(key,wake,message){
   if(!active(key)||!auto.checked)return
   clearTimeout(restart);status(message,'waiting')
@@ -129,7 +137,7 @@
   openPanel('Genie voice',true)
   el(panel,'div','Choose a language. Enable Wake word to call Twiggy Genie, Twiggy or Genie.','bubble')
   el(panel,'p','Microphone stays active only while the panel is open and visible. Confirm the transcript to search.')
-  listen()
+  if(!window.startGenieWake())listen()
  }
  $('testVoice').onclick=()=>{
   stop('Testing speech playback.')
@@ -142,7 +150,7 @@
  $('voiceCancel').onclick=()=>{if(auto.checked){review.hidden=true;reviewKey=null;done(generation,'Speech discarded. Ready for your wake phrase.')}else stop('Speech discarded. Tap the mic to retry.')}
  button.onclick=()=>{if(listener||auto.checked)stop('Listening stopped');else listen()}
  end.onclick=()=>stop('Voice chat ended')
- auto.onchange=()=>{if(auto.checked)listen(true);else stop('Wake word off. Tap the mic to speak.')}
+ auto.onchange=()=>{try{localStorage.setItem('genieWakePreference',auto.checked?'on':'off')}catch{};if(auto.checked)listen(true);else stop('Wake word off. Tap the mic to speak.')}
  language.onchange=()=>{const repeat=auto.checked;stop('Language changed. Tap the mic to speak.');try{localStorage.setItem('genieVoiceLanguage',language.value)}catch{};if(repeat){auto.checked=true;listen(true)}}
  read.onchange=()=>{if(!read.checked&&utterance){utterance=null;synth.cancel();done(generation)}}
  drawer.addEventListener('close',()=>stop())
