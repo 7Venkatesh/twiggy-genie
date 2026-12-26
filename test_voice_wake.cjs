@@ -15,7 +15,7 @@ const drawer={open:true,addEventListener(n,cb){handlers[n]=cb}}
 const document={hidden:false,addEventListener(n,cb){handlers[n]=cb}}
 const window={SpeechRecognition:Recognition,speechSynthesis:synth,SpeechSynthesisUtterance:Utterance,isSecureContext:true,addEventListener(n,cb){handlers[n]=cb}}
 function tick(){const e=[...timers].find(x=>x[1].delay===650);assert.ok(e,'restart scheduled');timers.delete(e[0]);e[1].fn()}
-const c={window,document,drawer,SpeechSynthesisUtterance:Utterance,panel:{},$:element,busy:false,state:{},localStorage:{getItem(k){return preferences[k]??null},setItem(k,v){preferences[k]=v}},openPanel(){},el(){},setTimeout(fn,delay){timers.set(++next,{fn,delay});return next},clearTimeout(id){timers.delete(id)},api:async(url,data)=>{assert.equal(url,'/voice/translate');return {english:'spicy biryani',engine:'Groq'}},send:async(text,voice,language,original)=>{sent.push({text,voice,language,original});return {history:[{reply:'ok',action:'search'}],matches:[]}}}
+const c={window,document,drawer,SpeechSynthesisUtterance:Utterance,panel:{},$:element,busy:false,state:{},localStorage:{getItem(k){return preferences[k]??null},setItem(k,v){preferences[k]=v}},openPanel(){},el(){},setTimeout(fn,delay){timers.set(++next,{fn,delay});return next},clearTimeout(id){timers.delete(id)},api:async(url,data)=>{assert.equal(url,'/voice/translate');return {english:data.text,engine:'Groq'}},send:async(text,voice,language,original)=>{sent.push({text,voice,language,original});return {history:[{reply:'ok',action:'search'}],matches:[]}}}
 vm.runInNewContext(fs.readFileSync('static/voice.js','utf8'),c)
 const latest=()=>instances.at(-1)
 async function run(){
@@ -24,14 +24,10 @@ async function run(){
  latest().say('background conversation');assert.equal(sent.length,0);tick()
  latest().onend();assert.equal(element('handsFree').checked,true);tick()
  latest().say('Twiggy Genie');assert.equal(spoken.at(-1).lang,'en-IN');assert.match(spoken.at(-1).text,/listening/);tick();assert.equal(latest().lang,'te-IN');latest().say('spicy biryani')
- assert.equal(element('voiceTranscript').value,'spicy biryani');assert.equal(sent.length,0)
- await element('voiceConfirm').onclick();assert.equal(sent.length,0);assert.equal(element('voiceEnglish').value,'spicy biryani');
- element('voiceConfirm').onclick();await new Promise(setImmediate)
- assert.equal(sent[0].text,'spicy biryani');assert.equal(sent[0].original,'spicy biryani');tick()
- latest().say('Twiggy dosa');assert.equal(element('voiceTranscript').value,'dosa')
- element('voiceCancel').onclick();tick()
- latest().say('Genie vegetarian food');assert.equal(element('voiceTranscript').value,'vegetarian food')
- assert.equal(sent.length,1)
+ await new Promise(setImmediate)
+ assert.equal(sent[0].text,'spicy biryani');assert.equal(sent[0].original,'spicy biryani');assert.equal(element('voiceReview').hidden,true);tick()
+ latest().say('Twiggy dosa');await new Promise(setImmediate);assert.equal(sent[1].text,'dosa');tick()
+ latest().say('Genie vegetarian food');await new Promise(setImmediate);assert.equal(sent[2].text,'vegetarian food');assert.equal(sent.length,3)
  handlers.close();assert.equal(element('handsFree').checked,false);assert.equal(element('voiceReview').hidden,true);
  assert.equal(window.startGenieWake(),true);element('handsFree').checked=false;element('handsFree').onchange();assert.equal(window.startGenieWake(),false);assert.equal(element('handsFree').checked,false)
  console.log('Wake phrase, silence restart, transcript gating, cancel and close tests passed.')

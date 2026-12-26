@@ -19,3 +19,5 @@ dialog.genie-wide #send{max-width:none}
 @media(max-width:740px){dialog.genie-wide{width:100vw}.genie-results{gap:9px}#panel .genie-results .cover{aspect-ratio:1.45}}
 @media(max-width:390px){.genie-results{grid-template-columns:1fr}}
 .wa-demo-link{display:inline-block;margin-top:14px;color:#176b4c;background:#e8f8e9;border-radius:18px;padding:8px 13px;font-weight:700;text-decoration:none}
+
+.genie-summary{justify-content:space-between;gap:8px}.genie-summary p{margin:0;font-size:13px;color:#526057}.genie-current h3,.genie-history h3{margin:0 0 8px;font-size:16px}.genie-current .bubble,.genie-history .bubble{margin:6px 0}.genie-current .mine,.genie-history .mine{margin-left:auto}.genie-history{border-top:1px solid #ddd;padding-top:18px;margin-top:22px}.genie-history small{margin-bottom:14px}.genie-english{color:#71614e;margin:5px 0}

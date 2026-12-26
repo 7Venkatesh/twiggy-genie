@@ -139,7 +139,7 @@
   if(busy||!state)return
   openPanel('Genie voice',true)
   el(panel,'div','Choose a language. Enable Wake word to call Twiggy Genie, Twiggy or Genie.','bubble')
-  el(panel,'p','Microphone stays active only while the panel is open and visible. Confirm the transcript to search.')
+  el(panel,'p','Microphone stays active only while the panel is open and visible. Searches run automatically; checkout still requires confirmation.')
   if(!window.startGenieWake())listen()
  }
  $('testVoice').onclick=()=>{
@@ -154,9 +154,29 @@
   translationSequence++;reviewingEnglish=false;englishReview.hidden=true;english.value='';confirm.disabled=false
   confirm.textContent=needsTranslation(transcript.value)?'Translate to English (Groq)':'Confirm and search'
  }
- function showReview(key,text){
+ async function showReview(key,text){
   reviewKey=key;transcript.value=text;review.hidden=false;resetTranslation()
-  status('Review the transcript. Translate non-English speech before filtering.','review');transcript.focus()
+  if(!needsTranslation(text)){
+   review.hidden=true;reviewKey=null;submit(key,text);return
+  }
+  // An awakened spoken food request is read-only: automatically translate and search.
+  // Keep manual repair available if translation fails or the user edits/cancels.
+  const seq=++translationSequence
+  confirm.disabled=true;status('Translating your food request into English...','working')
+  try{
+   const data=await api('/voice/translate',{text,language:language.value})
+   if(!active(key)||seq!==translationSequence||reviewKey!==key)return
+   const translated=(data.english||'').trim()
+   if(!translated||translated.length>500||/[\u0900-\u0d7f]/.test(translated))throw Error('Translation needs correction.')
+   english.value=translated;reviewingEnglish=true;englishReview.hidden=false
+   review.hidden=true;reviewKey=null;translationSequence++
+   submit(key,translated,text)
+  }catch(e){
+   if(!active(key)||seq!==translationSequence||reviewKey!==key)return
+   reviewingEnglish=true;englishReview.hidden=false;english.value=''
+   confirm.textContent='Search edited English';confirm.disabled=false
+   status(e.message+' Enter English text below to search.','review');english.focus()
+  }
  }
  transcript.oninput=resetTranslation
  confirm.onclick=async()=>{
@@ -181,7 +201,7 @@
   if(/[\u0900-\u0d7f]/.test(text)){status('Please enter the English interpretation to search.','review');return}
   review.hidden=true;reviewKey=null;translationSequence++;submit(key,text,reviewingEnglish?original:null)
  }
- $('voiceCancel').onclick=()=>{if(auto.checked){review.hidden=true;reviewKey=null;done(generation,'Speech discarded. Ready for your wake phrase.')}else stop('Speech discarded. Tap the mic to retry.')}
+ $('voiceCancel').onclick=()=>{if(auto.checked){review.hidden=true;reviewKey=null;translationSequence++;confirm.disabled=false;done(generation,'Speech discarded. Ready for your wake phrase.')}else stop('Speech discarded. Tap the mic to retry.')}
  button.onclick=()=>{if(listener||auto.checked)stop('Listening stopped');else listen()}
  end.onclick=()=>stop('Voice chat ended')
  auto.onchange=()=>{try{localStorage.setItem('genieWakePreference',auto.checked?'on':'off')}catch{};if(auto.checked)listen(true);else stop('Wake word off. Tap the mic to speak.')}

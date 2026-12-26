@@ -145,14 +145,24 @@ async function track(order){
  if(o.status!=='Delivered')tracking=setTimeout(()=>go(()=>track(order)),4000)
 }
 function conversation(data){
- openPanel('✦ Genie chat',true)
- const f=state.filters
- el(panel,'p',f.city+' · '+f.diet+' · ₹'+f.budget+' max · '+f.minutes+' min'+(f.min_rating?' · ★ '+f.min_rating+'+':'')+(f.spice?' · Spice '+f.spice+'+':'')+(f.avoid.length?' · Excluding '+f.avoid.join(', '):''))
- btn(panel,'New chat',()=>apply({}),'outline')
- if(!data.history.length)el(panel,'div','Tell me your meal, budget and diet. Then try “make it two” or “cheapest first”.','bubble')
- let last
- for(const t of data.history){
- last=el(panel,'div',t.user,'bubble mine');if(t.english&&t.english!==t.user)el(panel,'small','English: '+t.english);el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');if(t.voice_reply)el(panel,'div',t.voice_reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+ openPanel('Genie chat',true)
+ const f=state.filters, {latest,older}=latestAndOlder(data.history)
+ let resultAnchor=null
+ const bar=el(panel,'div','','flex genie-summary')
+ el(bar,'p',f.city+' | '+f.diet+' | INR '+f.budget+' max | '+f.minutes+' min'+(f.min_rating?' | Rating '+f.min_rating+'+':'')+(f.spice?' | Spice '+f.spice+'+':'')+(f.avoid.length?' | Excluding '+f.avoid.join(', '):''))
+ btn(bar,'New chat',()=>apply({}),'outline')
+ function renderTurn(parent,t,featured=false){
+  el(parent,'div',t.user,'bubble mine')
+  if(t.english&&t.english!==t.user)el(parent,'small','English: '+t.english,'genie-english')
+  el(parent,'div',featured?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble')
+  if(t.voice_reply)el(parent,'div',t.voice_reply,'bubble')
+  el(parent,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+ }
+ if(!latest)el(panel,'div','Tell me your meal, budget and diet. Try "make it two" or "cheapest first".','bubble')
+ else {
+  const section=el(panel,'section','','genie-current')
+  el(section,'h3',data.matches.length?'Latest search':'Latest conversation')
+  renderTurn(section,latest,latest.action==='search'&&data.matches.length)
  }
  if(data.matches.length){
  const sorts=el(panel,'div','','flex')
@@ -160,8 +170,7 @@ function conversation(data){
  const b=btn(sorts,label,()=>send(command));b.setAttribute('aria-pressed',String(data.sort===key))
  }
  const options=fullGenieMatches(data,menu)
- btn(panel,'See all matches on menu',()=>{drawer.close();$('title').scrollIntoView({block:'start'})},'outline')
- const count=el(panel,'p','','genie-count')
+ const count=el(panel,'p','','genie-count');resultAnchor=count
  const grid=el(panel,'div','','genie-results')
  let visible=0
  const more=btn(panel,'View more',()=>appendPicks(),'outline genie-more')
@@ -169,13 +178,21 @@ function conversation(data){
    const next=Math.min(options.length,visible+8)
    options.slice(visible,next).forEach(m=>card(grid,m))
    visible=next
-   count.textContent='Showing '+visible+' of '+options.length+' matching options · prices include delivery'
+   count.textContent='Showing '+visible+' of '+options.length+' matching options | prices include delivery'
    more.hidden=visible>=options.length
    more.textContent='View more ('+(options.length-visible)+' remaining)'
  }
- appendPicks()}
+ appendPicks()
+ btn(panel,'See all matches on menu',()=>{drawer.close();$('title').scrollIntoView({block:'start'})},'outline')
+ }
  btn(panel,'View bag',()=>showBag(),'dark')
- if(last)panel.scrollTop=last.offsetTop-panel.offsetTop-15
+ if(older.length){
+  const previous=el(panel,'section','','genie-history')
+  el(previous,'h3','Earlier conversation')
+  for(const t of older)renderTurn(previous,t)
+ }
+ panel.scrollTop=0
+ if(resultAnchor)requestAnimationFrame(()=>{if(drawer.open&&panel.contains(resultAnchor))panel.scrollTop=Math.max(0,resultAnchor.getBoundingClientRect().top-panel.getBoundingClientRect().top-8)})
 }
 async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN',original_text=null){
  if(!voice)window.stopGenieVoice?.()

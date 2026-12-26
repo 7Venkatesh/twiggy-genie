@@ -18,4 +18,8 @@ function whatsappDraftUrl(bill){
   url.searchParams.set("text",lines.join("\n"));
   return url.toString();
 }
-if(typeof module!=="undefined")module.exports={fullGenieMatches,whatsappDraftUrl};
+function latestAndOlder(history){
+ const list=Array.isArray(history)?history:[];
+ return {latest:list.at(-1)||null,older:list.slice(0,-1).reverse()};
+}
+if(typeof module!=="undefined")module.exports={fullGenieMatches,whatsappDraftUrl,latestAndOlder};
