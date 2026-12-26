@@ -81,7 +81,7 @@ def spoken_numbers(s):
                 subtotal+=ONES.get(word,0)
         return str(total+subtotal)
     s=re.sub(r"(?<=\d),(?=\d{3}\b)","",s)
-    s=s.replace("-"," ").replace(","," ")
+    s=s.replace("-"," ").replace(","," ").replace("\u20b9"," ")
     s=re.sub(r"\b(hundred|thousand) and (?="+WORD+r"\b)",r"\1 ",s)
     s=re.sub(r"\b"+WORD+r"(?: +"+WORD+r")*\b",value,s)
     s=re.sub(r"(\d) point (\d)",r"\1.\2",s)
@@ -91,13 +91,14 @@ def spoken_numbers(s):
     s=re.sub(r"\b(?:rupees?|inr|rs\.?)\s*(?=\d)","",s)
     s=re.sub(r"\b(?:veggies|veggie|vegetarian only)\b","vegetarian",s)
     s=re.sub(r"\b(?:dosas|dosa's|dosai)\b","dosa",s)
+    s=re.sub(r"\b(?:idly|idlis)\b","idli",s)
     s=re.sub(r"\b(?:biriyani|biryani's|biryanis)\b","biryani",s)
     s=re.sub(r"\b(?:min|mins)\b","minutes",s)
     s=re.sub(r"\b(?:half an hour|half hour)\b","30 minutes",s)
     return " ".join(s.split())
     
 def resolve(text,f,ctx,stores,menu,voice=False):
-    if voice:
+    if voice or re.search(r"\d|\b(?:rupees?|under|below|within|budget|stars?|rated|rating)\b",text,re.I):
         text=spoken_numbers(text.lower().strip(" .!?"))
         if not re.search(r"\b(?:under|below|within|up to|max|budget)\s*\d",text):
             text=re.sub(r"\b(\d+)\s*(?:rupees?|inr|rs\.?)\b",r"up to \1",text,count=1)
@@ -110,6 +111,42 @@ def resolve(text,f,ctx,stores,menu,voice=False):
         elif "rating" in s:f["min_rating"]=0
         else:f["budget"]=100000
         return "rules",dict(action="search",quantity=prev,light=False,sort=ctx.get("sort","rating"))
+    # A new named dish is an independent search, not an edit of the
+    # previous dish. Probe with neutral constraints so a stale cap/diet
+    # cannot prevent identifying the new dish in the first place.
+    orig=f["query"]
+    probe=dict(f,query="",budget=100000,minutes=180,diet="any",avoid=[],spice=0,min_rating=0)
+    probe_text=re.sub(r"\bfrom +(?=(?:low|high)(?:est)?\b)","",text,flags=re.I)
+    interpret(probe_text,probe,stores,menu)
+    named=probe["query"]
+    if not named:
+        for cuisine in sorted({r["cuisine"].lower() for r in stores.values()},key=len,reverse=True):
+            if re.search(r"\b"+re.escape(cuisine)+r"\b",s):
+                named=cuisine
+                break
+    general=bool(re.search(r"\b(?:meals?|lunch|dinner|breakfast|food)\b",s))
+    fresh=bool(ctx.get("searched") and ((named and named!=orig) or (not named and general and orig)))
+    if fresh:
+        base=ctx.get("baseline_filters",f)
+        for k in ("diet","budget","minutes","min_rating","spice"):
+            f[k]=base[k]
+        f["query"]=""
+        orig=""
+        prev=1
+    # Explicit current user limits replace earlier chat limits. Keep the
+    # rule parser's strictly-under boundary and positive-value validation.
+    explicit_budget=re.search(r"(under|below|within|budget|up to|max) *[₹]? *(?:rs\.? *)?(\d+)\b(?! *min)",s)
+    explicit_minutes=re.search(r"(\d+) *min",s)
+    if explicit_budget:
+        budget=int(explicit_budget[2])-int(explicit_budget[1] in ("under","below"))
+        if not 1<=budget<=100000:
+            return "rules","What positive budget up to 100000 rupees should I use?"
+        f["budget"]=budget
+    if explicit_minutes:
+        minutes=int(explicit_minutes[1])
+        if not 1<=minutes<=180:
+            return "rules","Choose a delivery limit between 1 and 180 minutes."
+        f["minutes"]=minutes
     rating=re.search(r"\b(?:rated|rating|ratings|stars?) (?:of |above |over |at least |higher than )?(\d(?:\.\d+)?)\b|\b(\d(?:\.\d+)?)\s*(?:\+|stars?\b|and above|or higher)",s)
     if rating:
         minimum=float(rating[1] or rating[2])
@@ -126,7 +163,6 @@ def resolve(text,f,ctx,stores,menu,voice=False):
         return "rules","Choose between 1 and 20 portions."
     if re.fullmatch(r"(make it |make that |for )?(\d+|two|three|four|five|one)",s) and not ctx.get("searched"):
         return "rules","Which dish should I look for?"
-    orig=f["query"]
     text=re.sub(r"\bfrom +(?=(?:low|high)(?:est)?\b)","",text,flags=re.I)
     rules=interpret(text,f,stores,menu)
     if rules.get("kind")=="refuse" or "from " in text.lower() and "kind" in rules:
@@ -141,8 +177,8 @@ def resolve(text,f,ctx,stores,menu,voice=False):
                 break
     if (requested or limits) and "kind" in rules and not ctx.get("searched"):
         rules={}
-    known_voice=voice and (num or limits or f["query"] or "kind" not in rules)
-    p=None if requested or known_voice else model_plan(text,ctx)
+    known_request=bool(num or limits or f["query"] or "kind" not in rules)
+    p=None if requested or known_request else model_plan(text,ctx)
     engine="LLM" if p else "rules"
     if p and p.action in ("cart","track") and "kind" in rules and not num:
         return engine,{"action":p.action}
@@ -174,7 +210,7 @@ def resolve(text,f,ctx,stores,menu,voice=False):
         if re.search(rf"\b(?:{ALIASES[key]})\b",query):
             return engine,f"That conflicts with your {key} exclusion. What else would you like?"
     qty=explicit or (rules.get("quantity") if rules.get("quantity",1)>1 else None) or prev
-    sort=requested or ("light" if rules.get("light") else ctx.get("sort") if refine else None) or (p.sort if p else "rating")
+    sort=requested or ("light" if rules.get("light") else ctx.get("sort") if refine and not fresh else None) or (p.sort if p else "rating")
     return engine,dict(action="search",quantity=qty,light=rules.get("light",False),sort=sort)
 
 

@@ -159,3 +159,51 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(r["state"]["filters"]["budget"],999)
         self.assertTrue(r["matches"])
         self.assertTrue(all("dosa" in m["items"][0]["name"].lower() for m in r["matches"]))
+
+    def test_independent_search_replaces_chat_constraints(self):
+        self.c.post("/api/search_dishes",json={"city":"Hyderabad","budget":3000,"minutes":90})
+        def voice(t):
+            r=self.c.post("/chat",json={"text":t,"voice":True})
+            self.assertEqual(r.status_code,200,r.text)
+            return r.json()
+        for text,budget,diet,query in [
+            ("veg meals under 500",499,"veg",None),
+            ("dosa under 200",199,"any","dosa"),
+            ("dosa under 400",399,"any","dosa"),
+            ("chicken biryani under 500",499,"any","chicken biryani")]:
+            r=voice(text)
+            f=r["state"]["filters"]
+            self.assertEqual((f["budget"],f["diet"]),(budget,diet),text)
+            if query:self.assertIn(query,f["query"])
+            self.assertTrue(all(m["total"]<=budget for m in r["matches"]))
+        self.assertTrue(r["matches"])
+        self.assertTrue(all("chicken biryani" in m["items"][0]["name"].lower() for m in r["matches"]))
+        self.assertEqual(self.c.get("/orders").json(),[])
+        self.assertFalse(r["state"]["cart"]["items"])
+
+    def test_new_named_dish_resets_only_transient_filters(self):
+        self.c.post("/api/search_dishes",json={"city":"Hyderabad","budget":3000,"minutes":90,"avoid":["soy"]})
+        for text in ["spicy vegetarian dosa under 1000 no peanuts","make it two","only four stars and above","deliver within 45 minutes","cheapest first"]:
+            r=self.ask(text)
+        f=r["state"]["filters"]
+        self.assertEqual((f["budget"],f["diet"],f["spice"],f["min_rating"],f["minutes"],r["quantity"],r["sort"]),(999,"veg",4,4,45,2,"price"))
+        r=self.ask("chicken biryani under 500")
+        f=r["state"]["filters"]
+        self.assertEqual((f["budget"],f["diet"],f["spice"],f["min_rating"],f["minutes"],r["quantity"],r["sort"]),(499,"any",0,0,90,1,"rating"))
+        self.assertEqual(f["avoid"],["peanut","soy"])
+        self.assertTrue(all(not set(m["items"][0]["allergens"])&{"peanut","soy"} and m["total"]<500 for m in r["matches"]))
+
+    def test_baseline_and_explicit_budget(self):
+        self.c.post("/api/search_dishes",json={"diet":"veg","budget":1600,"minutes":75,"min_rating":3.5,"spice":2,"avoid":["peanut"]})
+        with patch("planner.model_plan",return_value=Plan(action="search",query="dosa",budget=9999,diet="any",quantity=9)):
+            r=self.ask("dosa under 500")
+            self.assertEqual(r["state"]["filters"]["budget"],499)
+            r=self.ask("dosa under 900")
+            self.assertEqual(r["state"]["filters"]["budget"],899)
+            r=self.ask("paneer")
+        f=r["state"]["filters"]
+        self.assertEqual((f["budget"],f["diet"],f["minutes"],f["min_rating"],f["spice"],f["avoid"],r["quantity"]),(1600,"veg",75,3.5,2,["peanut"],1))
+        self.assertTrue(all(m["total"]<=1600 and m["items"][0]["diet"]=="veg" for m in r["matches"]))
+        r=self.ask("under 400")
+        self.assertEqual(r["state"]["filters"]["budget"],399)
+        self.assertEqual(r["query"],"paneer")

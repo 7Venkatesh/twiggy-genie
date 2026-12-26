@@ -467,6 +467,18 @@ def chat(turn:Turn,user=Depends(auth)):
             msg="Open your bag to review the total and confirm there. No order was placed."
         else:
             f=current["filters"].copy()
+            if "baseline_filters" not in ctx:
+                # Direct menu/filter actions clear chat context. Capture their
+                # preferences before chat adds transient constraints.
+                if not ctx.get("searched"):
+                    ctx["baseline_filters"]=f.copy()
+                else:
+                    # Upgrade old sessions: previous chat-only diet/quantity
+                    # cannot be distinguished retroactively. Keep destination
+                    # and exclusions, and use ordinary defaults elsewhere.
+                    base=Filters().model_dump()
+                    base.update({k:f[k] for k in ("city","address","lat","lng","avoid")})
+                    ctx["baseline_filters"]=base
             if re.search(r"\b(cart|bag)\b",s):
                 plan={"action":"cart"}
             elif "track" in s or "order status" in s:
