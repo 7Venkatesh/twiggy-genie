@@ -85,6 +85,42 @@ def auth(request: Request):
             raise HTTPException(401, "Create a demo session first")
     return token
 
+# Short explicit recordings only. Never store raw voice data or expose the API key.
+voice_quota=[]
+voice_quota_lock=threading.Lock()
+@app.post("/voice/transcribe")
+async def transcribe_voice(request:Request,user=Depends(auth)):
+    import httpx
+    key=os.getenv("GROQ_API_KEY")
+    if not key:raise HTTPException(503,"Groq speech is not configured.")
+    if request.headers.get("x-voice-consent")!="yes":raise HTTPException(400,"Confirm the recording upload first.")
+    mime=request.headers.get("content-type","").split(";")[0]
+    exts={"audio/webm":"webm","audio/ogg":"ogg","audio/mp4":"mp4","audio/wav":"wav"}
+    if mime not in exts:raise HTTPException(415,"Unsupported audio format.")
+    audio=bytearray()
+    async for chunk in request.stream():
+        audio.extend(chunk)
+        if len(audio)>400000:raise HTTPException(413,"Please record a shorter request (15 seconds maximum).")
+    if len(audio)<200:raise HTTPException(422,"No usable recording. Please try again.")
+    now=time.monotonic()
+    with voice_quota_lock:
+        voice_quota[:]=[t for t in voice_quota if now-t<86400]
+        if len(voice_quota)>=25 or sum(now-t<60 for t in voice_quota)>=4:
+            raise HTTPException(429,"Speech demo quota reached. Use the browser mic or text instead.")
+        voice_quota.append(now)
+    try:
+        async with httpx.AsyncClient(timeout=20,trust_env=False) as client:
+            resp=await client.post("https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization":"Bearer "+key},
+                files={"file":("request."+exts[mime],bytes(audio),mime)},
+                data={"model":"whisper-large-v3-turbo","response_format":"json","temperature":"0"})
+            if resp.status_code==429:raise HTTPException(429,"Groq speech quota reached. Try text or browser voice.")
+            resp.raise_for_status()
+            text=resp.json().get("text","").strip()
+            if not text or len(text)>500:raise HTTPException(422,"Could not get a short transcript. Try again.")
+            return {"text":text}
+    except (httpx.HTTPError,ValueError,TypeError):
+        raise HTTPException(502,"Speech transcription unavailable. Try the browser mic or text.")
 class Empty(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

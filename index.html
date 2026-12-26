@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=59"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=59"></script><link rel="stylesheet" href="/static/voice.css?v=58"></head>
+<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=59"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=60"></script><script defer src="/static/record-voice.js?v=60"></script><link rel="stylesheet" href="/static/voice.css?v=60"></head>
 <body class="starting">
 <header><nav class="wrap">
 <a href="/" class="logo"><span>✦</span>twiggy<em>genie</em></a>
@@ -38,7 +38,7 @@
 <div id="words" role="status" aria-live="polite">Tap the mic to speak</div>
 <button type="button" id="endVoice" hidden>Stop</button>
 </div>
-<div id="voiceReview" hidden><label for="voiceTranscript">Confirm what Genie heard</label><textarea id="voiceTranscript" maxlength="500" rows="2" aria-label="Edit recognized speech"></textarea><div class="voice-review-actions"><button type="button" id="voiceConfirm" class="hot">Confirm and search</button><button type="button" id="voiceCancel">Cancel</button></div></div><div class="voiceOpts"><button type="button" id="testVoice">Test speaker</button><label><input type="checkbox" id="readReply" checked> Speak replies</label>
+<div class="record-controls"><button type="button" id="recordVoice">Record with Groq</button> <button type="button" id="sendRecording" hidden>Send recording to Groq</button> <button type="button" id="discardRecording" hidden>Discard</button><small id="recordStatus">Optional alternative to browser voice. Audio is uploaded only when you press Send recording.</small></div><div id="voiceReview" hidden><label for="voiceTranscript">Confirm what Genie heard</label><textarea id="voiceTranscript" maxlength="500" rows="2" aria-label="Edit recognized speech"></textarea><div class="voice-review-actions"><button type="button" id="voiceConfirm" class="hot">Confirm and search</button><button type="button" id="voiceCancel">Cancel</button></div></div><div class="voiceOpts"><button type="button" id="testVoice">Test speaker</button><label><input type="checkbox" id="readReply" checked> Speak replies</label>
 <label><input type="checkbox" id="handsFree"> Wake listening (default on; turn off anytime)</label></div>
 <label class="voice-language" for="voiceLanguage">Speech language <select id="voiceLanguage"><option value="en-IN">English</option><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option><option value="kn-IN">Kannada</option><option value="ml-IN">Malayalam</option><option value="ta-IN">Tamil</option><option value="mr-IN">Marathi</option></select></label><small> · Your browser may process audio online.</small>
 </section>

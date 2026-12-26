@@ -28,13 +28,18 @@
   button.disabled=mode==='working'
  }
  function stop(message='Tap the mic to speak'){
-  generation++;review.hidden=true;transcript.value='';reviewKey=null
+  generation++;window.cancelGenieRecording?.();review.hidden=true;transcript.value='';reviewKey=null
   clearTimeout(watchdog);clearTimeout(restart)
   const r=listener;listener=null;if(r)try{r.abort()}catch{}
   if(utterance){utterance=null;synth?.cancel()}
   auto.checked=false;status(message)
  }
  window.stopGenieVoice=stop
+ window.reviewGenieTranscript=text=>{
+  if(!drawer.open||document.hidden||$('send').hidden||!text||text.length>500)return
+  stop();reviewKey=generation;transcript.value=text;review.hidden=false
+  status('Review or edit the transcript before searching.','review');transcript.focus()
+ }
  function preferredWake(){
   try{return localStorage.getItem('genieWakePreference')!=='off'}catch{return true}
  }
