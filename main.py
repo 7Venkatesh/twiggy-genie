@@ -352,7 +352,10 @@ app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
 def health():
     return {"status":"ok","dishes":len(MENU),"restaurants":len(STORES)}
 
+from multilingual import normalize as normalize_language, spoken_reply
+
 class Turn(Empty):
+    language: Literal['en-IN','te-IN','hi-IN','kn-IN']='en-IN'
     voice: bool=False
     text: str=Field(min_length=1,max_length=500)
 
@@ -373,11 +376,18 @@ def chat(turn:Turn,user=Depends(auth)):
         text=turn.text.strip()
         if not text:
             raise HTTPException(422,"Enter a request")
+        original=text
+        text,locale,understood=normalize_language(text,turn.language)
         s=text.lower().strip(" .!?")
         engine="rules"
         action="clarify"
         pick=re.fullmatch(r"(?:add|choose|take) (?:the )?(?:option )?(first|second|third|fourth|[1-4])(?: one| to (?:my )?cart)?",s)
-        if turn.voice and re.search(r"\b(add|choose|take|buy|confirm|checkout|pay|place order|remove|delete)\b",s) and not re.search(r"\b(remove|clear) (?:the )?(?:price|budget|time|rating) (?:limit|filter)\b",s):
+        blocked=False
+        if not understood:
+            msg="I could not safely interpret the full request. Try a simpler request or English."
+            ctx["matches"]=[]
+        elif (turn.voice or locale!="en-IN") and re.search(r"\b(add|choose|take|buy|confirm|checkout|pay|place order|remove|delete)\b",s) and not re.search(r"\b(remove|clear) (?:the )?(?:price|budget|time|rating) (?:limit|filter)\b",s):
+            blocked=True
             msg="Voice is for finding food. Tap Add to change your bag and review it before checkout."
         elif pick:
             index=int(pick[1])-1 if pick[1].isdigit() else ["first","second","third","fourth"].index(pick[1])
@@ -420,7 +430,7 @@ def chat(turn:Turn,user=Depends(auth)):
                     msg=f"Here are {len(matches)} options for {plan['quantity']} in {f['city']}. Prices include delivery."
                 if matches:
                     msg=SORT_LABELS[plan["sort"]]+". "+msg
-        ctx["history"]=(ctx["history"]+[dict(user=text,reply=msg,engine=engine,action=action)])[-12:]
+        ctx["history"]=(ctx["history"]+[dict(user=original,reply=msg,engine=engine,action=action,language=locale,voice_reply=spoken_reply(locale,action,ctx["matches"],blocked))])[-12:]
         with closing(connect()) as db, db:
             db.execute("INSERT OR REPLACE INTO chats VALUES (?,?)",(user,json.dumps(ctx)))
         return dict(**ctx,state=current)

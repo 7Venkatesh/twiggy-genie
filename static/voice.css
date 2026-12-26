@@ -12,3 +12,5 @@
 #panel{min-height:0}#send{flex:none}
 @media(max-width:740px){#ask .mic{width:36px;height:36px;margin-right:4px}#ask .hot{padding:11px 9px}#ask input{font-size:13px}#ask{gap:1px}#voiceBar{padding:8px 14px 0}#send{margin:8px 12px 12px}}
 @media(max-height:500px){#voiceBar small{display:none}#voiceBar .mic{width:30px;height:30px}#voiceBar{padding-top:4px}#send{margin:4px 10px}dialog>.heading{padding:4px 16px}}
+
+.voice-language{display:inline-flex;align-items:center;gap:7px;margin:4px 12px 4px 0;font-size:12px;font-weight:600}.voice-language select{border:1px solid #ddd;border-radius:8px;padding:5px 8px;background:white;color:#333}

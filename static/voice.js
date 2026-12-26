@@ -6,6 +6,9 @@
  const button=$('listen'),words=$('words'),end=$('endVoice'),read=$('readReply'),auto=$('handsFree')
  $('voiceStart').innerHTML=button.innerHTML=mic
  let generation=0,listener=null,watchdog,restart,utterance
+ const language=$('voiceLanguage'); const available=['en-IN','te-IN','hi-IN','kn-IN'];
+ try{const saved=localStorage.getItem('genieVoiceLanguage');if(available.includes(saved))language.value=saved}catch{}
+ language.onchange=()=>{stop('Language changed. Tap the mic to speak.');try{localStorage.setItem('genieVoiceLanguage',language.value)}catch{}}
  const active=key=>generation===key&&drawer.open&&!$('send').hidden&&!document.hidden
  function status(text,mode='idle'){
   words.textContent=text
@@ -36,15 +39,18 @@
  function respond(key,data){
   if(!active(key)||!data)return
   const last=data.history.at(-1),rows=data.matches
-  let reply=last.reply
-  if(last.action==='search'&&rows.length){
+  let reply=last.voice_reply||last.reply
+  if(!last.voice_reply&&last.action==='search'&&rows.length){
    const first=rows[0],x=first.items[0]
    reply+=' First, '+x.name+' from '+x.restaurant+', '+first.total+' rupees, in about '+first.eta+' minutes.'
   }
   if(!read.checked||!synth||!window.SpeechSynthesisUtterance){done(key);return}
   status('Genie is speaking…','speaking')
   utterance=new SpeechSynthesisUtterance(reply.replaceAll('₹','rupees '))
-  utterance.lang='en-IN'
+  const locale=last.language||'en-IN'; const voices=synth.getVoices();
+  const matching=voices.find(v=>v.lang.toLowerCase().startsWith(locale.slice(0,2).toLowerCase()));
+  if(locale!=='en-IN'&&!matching){stop('No '+language.selectedOptions[0].text+' speech voice on this device. Read the results or install the language voice.');return}
+  utterance.lang=locale;if(matching)utterance.voice=matching
   utterance.onend=()=>done(key)
   utterance.onerror=()=>{if(active(key))stop('Audio reply unavailable. You can still read the results.')}
   watchdog=setTimeout(()=>{if(active(key))stop('Tap the mic for a follow-up')},28000)
@@ -56,7 +62,7 @@
   if(/^(stop|cancel|stop listening|end voice chat)[.!?]*$/i.test(text)){stop('Voice chat ended');return}
   status('Finding matches…','working')
   try{
-   const data=await send(text,true)
+   const data=await send(text,true,language.value)
    if(active(key))respond(key,data)
   }catch(e){if(active(key))stop(e.message)}
  }
@@ -69,7 +75,7 @@
   const key=generation
   try{
    const r=listener=new Recognition()
-   r.lang='en-IN';r.interimResults=true;r.continuous=false;r.maxAlternatives=1
+   r.lang=language.value;r.interimResults=true;r.continuous=false;r.maxAlternatives=1
    status('Allow microphone access to speak…','listening')
    r.onstart=()=>{if(active(key)&&r===listener)status('Listening…','listening')}
    r.onresult=e=>{
@@ -85,7 +91,7 @@
    r.onend=()=>{if(active(key)&&r===listener)stop('No speech detected. Tap the mic to try again.')}
    r.onerror=e=>{
     if(!active(key)||r!==listener)return
-    const messages={'not-allowed':'Microphone blocked. Allow it in site settings and try again.','service-not-allowed':'Speech service blocked. Try Chrome or Windows + H.','audio-capture':'Microphone not found. Check your input device.','no-speech':'No speech detected. Try again.','network':'Speech service could not connect. Try Windows + H in the text field.','language-not-supported':'English (India) is unavailable in this browser. Try Windows + H.'}
+    const messages={'not-allowed':'Microphone blocked. Allow it in site settings and try again.','service-not-allowed':'Speech service blocked. Try Chrome or Windows + H.','audio-capture':'Microphone not found. Check your input device.','no-speech':'No speech detected. Try again.','network':'Speech service could not connect. Try Windows + H in the text field.','language-not-supported':'The selected language is unavailable in this browser. Try Windows + H.'}
     stop(messages[e.error]||'Voice input interrupted. Tap the mic to retry.')
    }
    watchdog=setTimeout(()=>{if(active(key)&&listener===r)stop('Listening timed out. Tap the mic to retry.')},20000)
@@ -95,7 +101,7 @@
  $('voiceStart').onclick=()=>{
   if(busy||!state)return
   openPanel('✦ Genie voice',true)
-  el(panel,'div','Try “Vegetarian food under three hundred rupees”, then “Fastest first”.','bubble')
+  el(panel,'div','Choose English, Telugu, Hindi or Kannada and ask for food, budget or delivery speed.','bubble')
   el(panel,'p','Voice searches and filters the menu. Tap Add to change your bag.')
   listen()
  }

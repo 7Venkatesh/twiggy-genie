@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=52"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=51"></script><link rel="stylesheet" href="/static/voice.css?v=51"></head>
+<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=53"><script defer src="/static/genie-ui.js?v=52"></script><script defer src="/static/app.js?v=54"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=54"></script><link rel="stylesheet" href="/static/voice.css?v=54"></head>
 <body class="starting">
 <header><nav class="wrap">
 <a href="/" class="logo"><span>✦</span>twiggy<em>genie</em></a>
@@ -40,7 +40,7 @@
 </div>
 <div class="voiceOpts"><label><input type="checkbox" id="readReply" checked> Speak replies</label>
 <label><input type="checkbox" id="handsFree"> Hands-free</label></div>
-<small>English (India) · Your browser may process audio online.</small>
+<label class="voice-language" for="voiceLanguage">Speech language <select id="voiceLanguage"><option value="en-IN">English</option><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option><option value="kn-IN">Kannada</option></select></label><small> · Your browser may process audio online.</small>
 </section>
 <form id="send" hidden><input maxlength="500" required aria-label="Message Genie" placeholder="Ask a follow-up…"><button class="hot">Send ↑</button></form></dialog>
 <div id="toast" role="status" hidden></div>

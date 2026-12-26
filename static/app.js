@@ -177,7 +177,7 @@ function conversation(data){
  btn(panel,'View bag',()=>showBag(),'dark')
  if(last)panel.scrollTop=last.offsetTop-panel.offsetTop-15
 }
-async function send(text,voice=false){
+async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN'){
  if(!voice)window.stopGenieVoice?.()
  if(busy)return
  if(!text.trim()){conversation(await api('/chat'));return}
@@ -185,7 +185,7 @@ async function send(text,voice=false){
  try{
  openPanel('✦ Genie chat',true);el(panel,'div',text,'bubble mine');el(panel,'p','Checking menus and delivery times…')
  $('send').querySelector('button').disabled=true
- const data=await api('/chat',{text,voice});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);return data
+ const data=await api('/chat',{text,voice,language});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);return data
  }finally{busy=false;$('send').querySelector('button').disabled=false}
 }
 for(const id of ['send','ask'])$(id).onsubmit=e=>{e.preventDefault();const i=$(id).querySelector('input');if(!busy){go(()=>send(i.value));i.value=''}}
