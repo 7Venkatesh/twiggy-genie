@@ -82,6 +82,7 @@ function render(){
 }
 function openPanel(title,chat=false){
  if(!chat)window.stopGenieVoice?.()
+ drawer.classList.toggle('genie-wide',chat)
  $('voiceBar').hidden=!chat
  clearTimeout(window.detailTimer);$('toast').hidden=true
  $('label').textContent=title;panel.replaceChildren();$('send').hidden=!chat;if(!drawer.open)drawer.showModal();panel.scrollTop=0
@@ -134,6 +135,8 @@ function showBag(quote=null){
  const o=await tool('confirm_order',{quote:quote.quote,approved:true});if(o.ask_again)return showBag(o)
  update(await tool('get_cart'));await track(o.order);await orderDetails(o.order)
  },'hot');btn(panel,'Back to bag',()=>showBag(),'outline')
+ el(panel,'p','Optional: share this reviewed demo order as a WhatsApp draft. No real restaurant dispatch or payment. Choose the recipient yourself.')
+ btn(panel,'Open WhatsApp order draft',()=>{window.open(whatsappDraftUrl(bill),'_blank','noopener,noreferrer')},'whatsapp-draft')
  }
 }
 async function edit(dish,quantity){update(await tool('set_quantity',{dish,quantity}));showBag()}
@@ -149,15 +152,28 @@ function conversation(data){
  if(!data.history.length)el(panel,'div','Tell me your meal, budget and diet. Then try “make it two” or “cheapest first”.','bubble')
  let last
  for(const t of data.history){
- last=el(panel,'div',t.user,'bubble mine');el(panel,'div',t.reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+ last=el(panel,'div',t.user,'bubble mine');el(panel,'div',t.action==='search'&&t===data.history.at(-1)&&data.matches.length?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble');el(panel,'small',t.engine==='LLM'?'Model assisted':'Local rules')
  }
  if(data.matches.length){
  const sorts=el(panel,'div','','flex')
  for(const [label,key,command] of [['Cheapest','price','cheapest first'],['Fastest','eta','fastest delivery'],['Top rated','rating','highest rated'],['Highest total','expensive','highest price first']]){
  const b=btn(sorts,label,()=>send(command));b.setAttribute('aria-pressed',String(data.sort===key))
  }
- btn(panel,'See all matches',()=>{drawer.close();$('title').scrollIntoView({block:'start'})},'outline')
- el(panel,'p','Current picks · prices include delivery');data.matches.forEach(m=>card(panel,m))}
+ const options=fullGenieMatches(data,menu)
+ btn(panel,'See all matches on menu',()=>{drawer.close();$('title').scrollIntoView({block:'start'})},'outline')
+ const count=el(panel,'p','','genie-count')
+ const grid=el(panel,'div','','genie-results')
+ let visible=0
+ const more=btn(panel,'View more',()=>appendPicks(),'outline genie-more')
+ function appendPicks(){
+   const next=Math.min(options.length,visible+8)
+   options.slice(visible,next).forEach(m=>card(grid,m))
+   visible=next
+   count.textContent='Showing '+visible+' of '+options.length+' matching options · prices include delivery'
+   more.hidden=visible>=options.length
+   more.textContent='View more ('+(options.length-visible)+' remaining)'
+ }
+ appendPicks()}
  btn(panel,'View bag',()=>showBag(),'dark')
  if(last)panel.scrollTop=last.offsetTop-panel.offsetTop-15
 }
