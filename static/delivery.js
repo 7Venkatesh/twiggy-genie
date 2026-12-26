@@ -153,7 +153,7 @@ function addressBook(back=false){
  btn(actions,'Random city',()=>redraw(randomPlace(cities.filter(c=>c!==draft.city)[Math.floor(Math.random()*(cities.length-1))]))).id='randomCity'
  const save=btn(panel,'Deliver here',async()=>{
   const p={...draft,address:address.value.trim()||'Dropped pin'}
-  await apply(p);remember(p)
+  await apply(p,true);remember(p)
   if(back)showBag()
   notify(state.blocked?'Bag needs review for the new address.':'Delivery location updated')
  },'hot');save.id='savePlace'
@@ -169,6 +169,8 @@ function account(){
  const user=el(panel,'div','','userCard')
  el(user,'span',$('avatar').textContent,'largeAvatar')
  const info=el(user,'div');el(info,'h2',profile.name);el(info,'p',state.filters.city+' · '+saved.size+' saved dishes')
+ if(identity.kind==='account')btn(panel,'Sign out',async()=>{await api('/api/logout',{});await setIdentity(null)},'outline')
+ else btn(panel,'Sign in or create account',()=>loginForm(false),'hot')
  btn(panel,'My orders',orderList,'outline').id='orders'
  btn(panel,'Delivery addresses',()=>addressBook(),'outline')
  btn(panel,'Diet & preferences',preferences,'outline')
@@ -178,7 +180,7 @@ function account(){
   Object.assign(input,{type,maxLength:max,name:key,value:profile[key],required:key==='name',autocomplete:'off'})
   if(key==='phone')input.pattern='[+]?[0-9 ]{7,15}'
  }
- el(form,'p','Demo profile saved in this browser. No sign-in or phone verification.')
+ el(form,'p','Display details are saved in this browser. Use fictional details only.')
  el(form,'button','Save profile','hot')
  form.onsubmit=e=>{
   e.preventDefault()
@@ -203,13 +205,13 @@ async function orderList(){
 async function orderDetails(order){
  openPanel('Track order')
  const view=el(panel,'div')
- const o=await tool('track_order',{order})
+ const o=await tool('track_order',{order_id:order})
  if(!view.isConnected)return
  const b=o.bill
  const status=el(view,'h2',o.status)
  const bar=el(view,'div','','timeline')
- const labels=['Accepted','Preparing','Out for delivery','Delivered']
- labels.forEach(x=>el(bar,'span',x))
+ const labels=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED']
+ labels.forEach(x=>el(bar,'span',humanStatus(x)))
  const move=b.destination?deliveryMap(view,b.destination,b.pickup):()=>{}
  el(view,'p','Order #'+order.slice(-5)+' · 30-second delivery simulation')
  el(view,'h3',b.items[0].restaurant)
@@ -217,12 +219,15 @@ async function orderDetails(order){
  el(view,'strong','Total ₹'+b.total+' including ₹20 delivery')
  if(b.destination)el(view,'p','Deliver to '+b.destination.address+', '+b.destination.city)
  btn(view,'My orders',orderList,'outline')
+ const cancel=btn(view,'Cancel order',async()=>{
+  await tool('cancel_order',{order_id:order});await track(order);await orderDetails(order)
+ },'outline')
  function tick(data){
   if(!drawer.open||!view.isConnected)return
-  status.textContent=data.status
+  status.textContent=humanStatus(data.status);cancel.hidden=!['PLACED','ACCEPTED'].includes(data.status)
   ;[...bar.children].forEach((s,i)=>s.classList.toggle('done',i<=labels.indexOf(data.status)))
   move(data.progress)
-  if(data.status!=='Delivered')window.detailTimer=setTimeout(()=>go(async()=>tick(await tool('track_order',{order}))),1500)
+  if(!finishStates.includes(data.status))window.detailTimer=setTimeout(()=>go(async()=>tick(await tool('track_order',{order_id:order}))),1500)
  }
  tick(o)
 }

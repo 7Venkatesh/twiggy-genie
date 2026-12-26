@@ -11,7 +11,7 @@ function notify(text){
 async function go(fn){try{await fn()}catch(e){notify(e.message)}}
 async function api(url,data){
  const response=await fetch(url,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)})
- if(response.status===401){localStorage.removeItem('twiggy5');throw Error('Session expired. Refresh to reconnect.')}
+ if(response.status===401 && url!=="/api/login"){localStorage.removeItem('twiggy5');throw Error('Session expired. Refresh to reconnect.')}
  if(response.status===429)throw Error('Too many messages. Try again in a minute.');if(!response.ok){const e=await response.json().catch(()=>({}));throw Error(typeof e.detail==='string'?e.detail:'Check your settings and try again.')}
  return response.json()
 }
@@ -31,15 +31,111 @@ function picture(name){
 }
 function update(s){
  state=s;$('where').textContent=(s.filters.address||'Location')+', '+s.filters.city;$('count').textContent=s.blocked?.length||s.cart?.items.reduce((a,b)=>a+b.quantity,0)||0
- $('veg').classList.toggle('on',s.filters.diet!=='any')
+ $('veg').classList.toggle('on',['veg','jain'].includes(s.filters.diet));showLiveBag()
 }
-let menu={}
+let menu={},identity={kind:'guest'},ordersStream=null
+const finishStates=['DELIVERED','CANCELLED']
+const humanStatus=s=>s.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase())
+async function consumeEvents(url,body,signal,onEvent){
+ const response=await fetch(url,{method:body?'POST':'GET',signal,
+   headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'text/event-stream'},
+   body:body?JSON.stringify(body):undefined})
+ if(!response.ok)throw Error(response.status===429?'Too many requests. Try again in a minute.':'Session or connection unavailable. Refresh and retry.')
+ const reader=response.body.getReader(),decoder=new TextDecoder()
+ let buffer=''
+ while(true){
+   const {value,done}=await reader.read()
+   if(done)break
+   buffer+=decoder.decode(value,{stream:true})
+   const rows=buffer.split('\n\n');buffer=rows.pop()
+   for(const row of rows)if(row.startsWith('data: '))onEvent(JSON.parse(row.slice(6)))
+ }
+}
+function traceRow(target,t){
+ el(target,'div',(t.ok?'✓ ':'× ')+t.tool+' · '+t.summary+' · '+t.ms+' ms')
+}
+async function streamTurn(body){
+ const trace=el(panel,'div','','trace'),reply=el(panel,'div','','bubble')
+ reply.setAttribute('aria-live','polite')
+ let data
+ try{
+  await consumeEvents('/chat/stream',body,undefined,event=>{
+   if(event.type==='tool')traceRow(trace,event)
+   if(event.type==='text')reply.textContent+=event.value
+   if(event.type==='error')throw Error(event.message)
+   if(event.type==='done')data=event.data
+  })
+  if(!data)throw Error('Connection interrupted. Check the bag before retrying.')
+  return data
+ }catch(e){reply.textContent=e.message;throw e}
+}
+function showLiveBag(){
+ const bar=$('liveBag')
+ if(!bar||!drawer.open)return
+ bar.replaceChildren()
+ const names=state.cart?.items.map(x=>x.quantity+' × '+x.name).join(', ')
+ el(bar,'strong',state.blocked?'Review conflicting items':names?names+' · ₹'+state.cart.total:'Your bag is empty')
+ btn(bar,'View bag',()=>showBag(),'outline')
+ if(names)btn(bar,'Review in chat',()=>send('checkout'),'hot')
+ const order=state.last_order
+ if(order){
+  const status=btn(bar,'Track latest',()=>orderDetails(order),'outline')
+  ordersStream?.abort()
+  ordersStream=new AbortController()
+  consumeEvents('/orders/'+order+'/events',null,ordersStream.signal,event=>{
+    status.textContent='Order #'+order.slice(-5)+' · '+humanStatus(event.status)
+  }).catch(e=>{if(e.name!=='AbortError')status.textContent='Track latest'})
+ }
+}
+drawer.addEventListener('close',()=>ordersStream?.abort())
+function policy(f){
+ return {city:f.city,diet:f.diet==='any'?'nonveg':f.diet,allergens:f.avoid,
+    address:f.address||'',lat:f.lat,lng:f.lng,budget:f.budget}
+}
+async function setIdentity(next){
+ clearTimeout(tracking);ordersStream?.abort()
+ localStorage.removeItem('twiggyProfile5');localStorage.removeItem('picks')
+ if(next)localStorage.twiggy5=next
+ else localStorage.removeItem('twiggy5')
+ location.reload()
+}
+function loginForm(signup=false){
+ openPanel(signup?'Create an account':'Sign in')
+ const form=el(panel,'form','','account-form')
+ el(form,'p',signup?'Save your current address, dietary preferences and budget. Your guest bag stays separate.':'Access your saved preferences, bag and simulated orders.')
+ el(form,'small','Demo service. Use a fictional email and a unique test password. Data may reset on redeploy.')
+ const email=el(el(form,'label','Email'),'input')
+ Object.assign(email,{required:true,type:'email',maxLength:150,autocomplete:'username',placeholder:'name@example.com'})
+ const password=el(el(form,'label','Password · at least 10 characters'),'input')
+ Object.assign(password,{type:'password',minLength:10,maxLength:128,required:true,autocomplete:signup?'new-password':'current-password'})
+ const submit=el(form,'button',signup?'Create account':'Sign in','hot')
+ form.onsubmit=e=>{
+  e.preventDefault()
+  go(async()=>{
+    submit.disabled=true
+    try{
+     const credentials={email:email.value.trim(),password:password.value}
+     if(signup)credentials.profile=identity.profile||policy(state.filters)
+     const data=await api(signup?'/api/signup':'/api/login',credentials)
+     await setIdentity(data.token)
+    }finally{submit.disabled=false}
+  })
+ }
+ btn(panel,signup?'I already have an account':'Create an account',()=>loginForm(!signup),'outline')
+}
+
 async function load(){
  const data=await api('/browse');menu=data;rows=data.rows;update(data.state);$('sort').value=menu.sort;render()
 }
-async function apply(patch){
+async function apply(patch,saveProfile=false){
  if(busy)throw Error('Wait for Genie to finish.')
- await tool('search_dishes',{...state.filters,...patch,query:''});category='';$('q').value='';onlySaved=false;limit=12;await load();drawer.close()
+ let filters={...state.filters,...patch,query:'',cuisine:'',restaurant_rating:0,max_spice:5}
+ if(saveProfile){
+   const next=policy(filters)
+   if(patch.city && identity.profile)Object.assign(next,{diet:identity.profile.diet,allergens:identity.profile.allergens,budget:identity.profile.budget})
+   identity.profile=await api('/api/profile',next)
+ }
+ await tool('search_dishes',filters);category='';$('q').value='';onlySaved=false;limit=12;await load();drawer.close()
 }
 function card(parent,m){
  const x=m.items[0],a=el(parent,'article');photo(a,picture(x.name),'cover')
@@ -48,6 +144,7 @@ function card(parent,m){
  fav.innerHTML=icon('heart');fav.setAttribute('aria-label','Save '+x.name)
  const b=el(a,'div','','body');el(b,'span',x.diet+' · '+m.eta+' min','tag'+(x.diet==='veg'?'':' meat'))
  el(b,'h3',x.name);btn(b,x.restaurant,()=>storeMenu(x.restaurant_id),'storeLink')
+ if(x.allergens.length)el(b,'small','Contains '+x.allergens.join(', ').replaceAll('_',' '),'warning-label')
  const d=el(b,'details');el(d,'summary','Spice '+x.spice+'/5 · Allergens');el(d,'p',(x.allergens.join(', ')||'None listed')+' · '+x.id)
  const line=el(b,'div','','flex price');el(line,'span','₹'+m.total)
  btn(line,x.quantity===1?'Add +':'Add × '+x.quantity,async()=>{
@@ -81,6 +178,7 @@ function render(){
  $('more').hidden=filtered.length<=limit
 }
 function openPanel(title,chat=false){
+ ordersStream?.abort()
  if(!chat)window.stopGenieVoice?.()
  drawer.classList.toggle('genie-wide',chat)
  $('voiceBar').hidden=!chat
@@ -94,7 +192,7 @@ function preferences(){
  function field(label,key,min,max,step=1){
  const l=el(form,'label',label),i=el(l,'input');Object.assign(i,{type:'number',name:key,min,max,step,value:f[key]??'',required:step===1})
  }
- const select=el(el(form,'label','Diet'),'select');for(const [v,l] of [['any','Any'],['veg','Vegetarian'],['jain','Jain']])select.add(new Option(l,v));select.value=f.diet
+ const select=el(el(form,'label','Diet'),'select');for(const [v,l] of [['any','Any'],['veg','Vegetarian'],['eggetarian','Eggetarian'],['jain','Jain']])select.add(new Option(l,v));select.value=f.diet
  field('Maximum total including delivery (₹)','budget',1,100000);field('Maximum ETA (minutes)','minutes',1,180);field('Minimum spice (0 for any)','spice',0,5);field('Minimum rating (0 for any)','min_rating',0,5,'any')
  el(form,'h3','Exclude allergens')
  const checks=el(form,'div','','flex')
@@ -105,7 +203,7 @@ function preferences(){
  el(form,'button','Apply preferences','hot')
  form.onsubmit=e=>{e.preventDefault();const args={diet:select.value,avoid:[...checks.querySelectorAll(':checked')].map(i=>i.value)}
  for(const [k,v] of new FormData(form))args[k]=v===''?null:Number(v)
- go(()=>apply(args))}
+ go(()=>apply(args,true))}
 }
 function showBag(quote=null){
  openPanel(quote?'Review order':'Your bag')
@@ -132,8 +230,8 @@ function showBag(quote=null){
  else{
  if(quote.ask_again)el(panel,'b','This order exceeds ₹2,000. Please confirm a second time.')
  btn(panel,(quote.ask_again?'Confirm again · ':'Confirm order · ')+'₹'+bill.total,async()=>{
- const o=await tool('confirm_order',{quote:quote.quote,approved:true});if(o.ask_again)return showBag(o)
- update(await tool('get_cart'));await track(o.order);await orderDetails(o.order)
+ const o=await tool('place_order',{confirmation_id:quote.confirmation_id});if(o.ask_again)return showBag(o)
+ update(await tool('view_cart'));await track(o.order);await orderDetails(o.order)
  },'hot');btn(panel,'Back to bag',()=>showBag(),'outline')
  el(panel,'p','Optional: share this reviewed demo order as a WhatsApp draft. No real restaurant dispatch or payment. Choose the recipient yourself.')
  btn(panel,'Open WhatsApp order draft',()=>{window.open(whatsappDraftUrl(bill),'_blank','noopener,noreferrer')},'whatsapp-draft')
@@ -141,8 +239,8 @@ function showBag(quote=null){
 }
 async function edit(dish,quantity){update(await tool('set_quantity',{dish,quantity}));showBag()}
 async function track(order){
- clearTimeout(tracking);const o=await tool('track_order',{order});$('last').hidden=false;$('last').onclick=()=>go(()=>orderDetails(order));$('last').textContent='Order #'+order.slice(-5)+' · '+o.status+' · ₹'+o.bill.total+' · Simulation'
- if(o.status!=='Delivered')tracking=setTimeout(()=>go(()=>track(order)),4000)
+ clearTimeout(tracking);const o=await tool('track_order',{order_id:order});$('last').hidden=false;$('last').onclick=()=>go(()=>orderDetails(order));$('last').textContent='Order #'+order.slice(-5)+' · '+o.status+' · ₹'+o.bill.total+' · Simulation'
+ if(!finishStates.includes(o.status))tracking=setTimeout(()=>go(()=>track(order)),4000)
 }
 function conversation(data){
  openPanel('Genie chat',true)
@@ -150,13 +248,24 @@ function conversation(data){
  let resultAnchor=null
  const bar=el(panel,'div','','flex genie-summary')
  el(bar,'p',f.city+' | '+f.diet+' | INR '+f.budget+' max | '+f.minutes+' min'+(f.min_rating?' | Rating '+f.min_rating+'+':'')+(f.spice?' | Spice '+f.spice+'+':'')+(f.avoid.length?' | Excluding '+f.avoid.join(', '):''))
- btn(bar,'New chat',()=>apply({}),'outline')
+ btn(bar,'New chat',resetFilters,'outline')
+ const bag=el(panel,'div','','live-bag');bag.id='liveBag';showLiveBag()
  function renderTurn(parent,t,featured=false){
   el(parent,'div',t.user,'bubble mine')
   if(t.english&&t.english!==t.user)el(parent,'small','English: '+t.english,'genie-english')
   el(parent,'div',featured?t.reply.replace(/Here are \d+ options/, 'Here are the featured options'):t.reply,'bubble')
   if(t.voice_reply)el(parent,'div',t.voice_reply,'bubble')
-  el(parent,'small',t.engine==='LLM'?'Model assisted':'Local rules')
+  el(parent,'small',(t.engine==='LLM'?'Model assisted':'Local rules')+(t.elapsed_ms?' · '+t.elapsed_ms+' ms':''))
+  if(t.trace?.length){
+   const details=el(parent,'details','','trace')
+   el(details,'summary',t.trace.length+' tool calls · '+t.trace.map(r=>r.tool).join(' → '))
+   t.trace.forEach(r=>traceRow(details,r))
+  }
+  if(t.action==='preview'&&t===latest){
+   const actions=el(parent,'div','','flex')
+   btn(actions,'Yes, place demo order',()=>send('yes'),'hot')
+   btn(actions,'No, keep editing',()=>send('no'),'outline')
+  }
  }
  if(!latest)el(panel,'div','Tell me your meal, budget and diet. Try "make it two" or "cheapest first".','bubble')
  else {
@@ -185,14 +294,13 @@ function conversation(data){
  appendPicks()
  btn(panel,'See all matches on menu',()=>{drawer.close();$('title').scrollIntoView({block:'start'})},'outline')
  }
- btn(panel,'View bag',()=>showBag(),'dark')
+
  if(older.length){
   const previous=el(panel,'section','','genie-history')
   el(previous,'h3','Earlier conversation')
   for(const t of older)renderTurn(previous,t)
  }
  panel.scrollTop=0
- if(resultAnchor)requestAnimationFrame(()=>{if(drawer.open&&panel.contains(resultAnchor))panel.scrollTop=Math.max(0,resultAnchor.getBoundingClientRect().top-panel.getBoundingClientRect().top-8)})
 }
 async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN',original_text=null){
  if(!voice)window.stopGenieVoice?.()
@@ -202,7 +310,7 @@ async function send(text,voice=false,language=$('voiceLanguage')?.value||'en-IN'
  try{
  openPanel('✦ Genie chat',true);el(panel,'div',text,'bubble mine');el(panel,'p','Checking menus and delivery times…')
  $('send').querySelector('button').disabled=true
- const data=await api('/chat',{text,voice,language,original_text});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);return data
+ const data=await streamTurn({text,voice,language,original_text});if(data.history.at(-1).action==='search'){category='';$('q').value='';onlySaved=false;limit=12}await load();if(drawer.open&&!$('send').hidden)conversation(data);if(state.last_order)await track(state.last_order);return data
  }finally{busy=false;$('send').querySelector('button').disabled=false}
 }
 for(const id of ['send','ask'])$(id).onsubmit=e=>{e.preventDefault();const i=$(id).querySelector('input');if(!busy){go(()=>send(i.value));i.value=''}}
@@ -219,7 +327,13 @@ $('prefs').onclick=preferences;$('bag').onclick=()=>showBag();$('close').onclick
 
 $('veg').onclick=()=>go(()=>apply({diet:state.filters.diet==='any'?'veg':'any'}))
 $('saved').onclick=()=>{onlySaved=!onlySaved;render();$('title').scrollIntoView({block:'center'})}
-$('clear').onclick=()=>go(()=>apply({}))
+async function resetFilters(){
+ const p=identity.profile
+ const base={...defaults,...coords(state.filters),min_rating:0,spice:0}
+ if(p)Object.assign(base,{diet:p.diet==='nonveg'?'any':p.diet,avoid:p.allergens,budget:p.budget})
+ await apply(base)
+}
+$('clear').onclick=()=>go(resetFilters)
 $('more').onclick=()=>{limit+=12;render()};$('q').oninput=()=>{limit=12;render()}
 $('sort').onchange=()=>go(async()=>{
  const key=$('sort').value
@@ -240,6 +354,11 @@ async function start(){
     localStorage.twiggy5=token
     remember(place)
     await load()
+ }
+ identity=await api('/api/profile')
+ if(identity.kind==='account'){
+  if(profile.name==='Guest')profile.name='Member'
+  remember(coords(state.filters))
  }
  document.body.classList.remove('starting')
  if(state.last_order)await track(state.last_order)
