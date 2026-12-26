@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Twiggy Genie · Food delivery</title><link rel="stylesheet" href="/static/style.css?v=51"><script defer src="/static/app.js?v=51"></script><link rel="stylesheet" href="/static/delivery.css?v=51"><script defer src="/static/delivery.js?v=51"></script><script defer src="/static/voice.js?v=51"></script><link rel="stylesheet" href="/static/voice.css?v=51"></head>
+<body class="starting">
+<header><nav class="wrap">
+<a href="/" class="logo"><span>✦</span>twiggy<em>genie</em></a>
+<button id="place" aria-label="Change delivery address"><span data-i="pin"></span><span><small>Deliver to</small><strong id="where">Selecting a demo address…</strong></span>⌄</button>
+<div class="fill"></div>
+<button id="saved" aria-label="Saved dishes"><span data-i="heart"></span><span class="wide">Saved</span></button>
+<button id="prefs" aria-label="Preferences"><span data-i="filter"></span><span class="wide">Preferences</span></button>
+<button class="dark" id="bag"><span data-i="bag"></span>Bag <b id="count">0</b></button>
+<button id="account" aria-label="My profile"><span id="avatar">G</span><span id="nickname" class="wide">Profile</span></button></nav></header>
+
+<section id="hero">
+<div class="plate photo" style="--x:66.6667%;--y:0%"></div><div class="plate second photo" style="--x:0%;--y:0%"></div>
+<div class="heroText">
+<div class="over">✦ &nbsp; TWIGGY GENIE · FOOD DELIVERY</div>
+<h1>Good food, <em>delivered.</em></h1>
+<form id="ask"><input maxlength="500" aria-label="Ask Genie" placeholder="Try “Spicy veg dinner under ₹300”"><button type="button" class="mic" id="voiceStart" aria-label="Speak to Genie" title="Speak to Genie"></button><button class="hot">✦ Ask Genie</button></form>
+<div class="chips" id="examples"><button>Under ₹250</button><button>Jain lunch</button><button>Spicy dinner</button></div>
+</div></section>
+<main class="wrap"><button id="last" hidden></button>
+<div class="heading cuisineTitle"><h2>What’s on your mind?</h2><button id="locate"><span data-i="pin"></span>Map</button></div>
+<div id="cats" class="chips"></div>
+<div class="tools"><label class="search"><span data-i="search"></span><input type="search" id="q" placeholder="Search dishes, restaurants or cuisines" aria-label="Search menu"></label>
+<select id="sort" aria-label="Sort dishes"><option value="rating">Top rated</option><option value="price">Lowest total</option><option value="expensive">Highest total</option><option value="eta">Fastest delivery</option><option value="light">Light options first</option></select>
+<button id="restaurants">Restaurants</button><button id="veg">◉ &nbsp;Veg only</button></div>
+<div class="heading"><h2 id="title">Popular near you</h2><button id="clear">Reset search ↺</button></div>
+<p id="summary"></p><section id="grid" aria-live="polite"></section>
+<button id="more" hidden>Show more dishes ↓</button>
+<footer>Twiggy Genie · Simulated orders · Illustrative food images · ₹20 delivery included in totals. Allergen labels come from the catalogue. Cross-contact is unknown.</footer>
+</main>
+<button class="floating dark" id="talk">✦ &nbsp; Genie chat</button>
+<dialog id="drawer"><div class="heading"><h2 id="label"></h2><button id="close" aria-label="Close">×</button></div><div id="panel"></div>
+<section id="voiceBar" hidden>
+<div class="voiceRow">
+<button type="button" id="listen" class="mic" aria-label="Start listening"></button>
+<div id="words" role="status" aria-live="polite">Tap the mic to speak</div>
+<button type="button" id="endVoice" hidden>Stop</button>
+</div>
+<div class="voiceOpts"><label><input type="checkbox" id="readReply" checked> Speak replies</label>
+<label><input type="checkbox" id="handsFree"> Hands-free</label></div>
+<small>English (India) · Your browser may process audio online.</small>
+</section>
+<form id="send" hidden><input maxlength="500" required aria-label="Message Genie" placeholder="Ask a follow-up…"><button class="hot">Send ↑</button></form></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
